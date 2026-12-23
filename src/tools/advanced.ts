@@ -1106,6 +1106,10 @@ export function getAdvancedTools(
           return { success: false, error: "streams must be \"both\", \"video\" or \"audio\"" };
         }
         if (args.streams === "video" || args.streams === "audio") {
+          // The single-stream path does not apply a source range; ignoring one would place the whole item.
+          if (args.source_in_seconds !== undefined || args.source_out_seconds !== undefined) {
+            return { success: false, error: `source_in_seconds and source_out_seconds cannot be combined with streams: "${args.streams}" yet. Set the range with set_item_in_out, then call overwrite_clip with streams. Nothing was changed.`, data: { outcome: "not_applied", mutationAttempted: false } };
+          }
           const unused = args.streams === "video" ? "audio_track_index" : "track_index";
           if (args[unused] !== undefined) return { success: false, error: `${unused} is not used with streams: "${args.streams}"; leave it out` };
           return sendCommand(singleStreamOverwriteScript({

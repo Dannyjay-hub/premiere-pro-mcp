@@ -195,6 +195,12 @@ describe("overwrite_clip streams", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it.each(["video", "audio"])("refuses a source range with streams %s instead of ignoring it", async (streams) => {
+    const h = host();
+    expect(await run({ streams, source_in_seconds: 1, source_out_seconds: 2 })).toMatchObject({ success: false, error: expect.stringContaining("cannot be combined"), data: { outcome: "not_applied" } });
+    expect(h.overwriteClip).not.toHaveBeenCalled();
+  });
+
   it("keeps placing both streams by default", async () => {
     const h = host({ audio: [[[0, 10]]] });
     expect(await run({ start_seconds: 2, streams: "both" })).toMatchObject({ success: true, data: { placedOnVideoTrack: true, placedOnAudioTrack: true } });
