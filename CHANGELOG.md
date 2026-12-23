@@ -56,6 +56,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `acknowledge_operation_recovery` now returns the current revisions in `data.currentRecovery` when it refuses a stale acknowledgement, so clients that do not offer `inspect_operation_recovery` can still clear the lock after review (#1068).
 - `add_marker`, `delete_marker` and `update_marker` no longer set the recovery lock when they stop before changing anything: no marker at the requested time, an unknown clip, a timeline clip without a marker collection (every clip on Premiere 26.5), no active sequence, or an unreadable frame grid. These now refuse with `not_applied`.
 - The `export_frame` and `export_as_fcp_xml` tools now report `replacedExisting` and accept `overwrite: false` to refuse an existing destination before writing. Both still replace existing files by default.
+### Changed
+
+- `add_to_timeline`, `add_to_timeline_batch`, `insert_from_source` and `apply_edit_plan` refuse an insert, before any change, when it would move clips away from their transitions. `transitionsAffected` lists the transitions to remove with `remove_transition` and add again after the insert. The clips used to move without their transitions and the result said verified.
+
+### Fixed
+
+- Inserting into a gap keeps tracks in sync. Premiere uses up the gap before it moves the target track's later clips, so a 5-second insert into an 8-second gap left them in place while every other sync-locked track moved 5 seconds, and the result said verified. The target track's clips now move the full inserted length and are read back like the other tracks.
 
 ## [1.33.0] - 2026-12-06
 

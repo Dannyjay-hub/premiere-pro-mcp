@@ -286,7 +286,7 @@ export function getTimelineTools(
   return {
     add_to_timeline: {
       description:
-        "Optionally pass source_in_seconds/source_out_seconds together for one scoped range; previous source marks always restore with readback. Insert a project item at a timeline position. Experimental: if a target clip spans that point, QE razors it before insertion to attempt to preserve its tail; both target and sync-locked track changes are read back. A host may still displace a tail, in which case the edit is reported as committed_unverified. Pass scope 'target_tracks' to ripple only the named pair (this will desync other tracks).",
+        "Optionally pass source_in_seconds/source_out_seconds together for one scoped range; previous source marks always restore with readback. Insert a project item at a timeline position. Experimental: if a target clip spans that point, QE razors it before insertion to attempt to preserve its tail. Later clips move by the full inserted length even across a gap, and the insert is refused if that would leave a transition behind (see transitionsAffected). Both target and sync-locked track changes are read back. A host may still displace a tail, in which case the edit is reported as committed_unverified. Pass scope 'target_tracks' to ripple only the named pair (this will desync other tracks).",
       parameters: {
         type: "object" as const,
         properties: {
@@ -346,7 +346,7 @@ export function getTimelineTools(
           if (!item) return __refuse("Project item not found: ${escapeForExtendScript(args.item_id)}");
           var startTicks = __secondsToTickDigits(${startSeconds});
           var outcome = ${withSourceRangeCall(`__insertClipHonoringSyncLock(seq, item, startTicks, ${trackIndex}, ${audioTrackIndex}, "${scope}")`, args, "startTicks", `${trackIndex}`, `${audioTrackIndex}`)};
-          if (!outcome.ok && outcome.refusedBeforeChange) return __refuse(outcome.error);
+          if (!outcome.ok && outcome.refusedBeforeChange) return __refuse(outcome.error, outcome.refusalData);
           if (!outcome.ok) return __error(outcome.error, outcome.changed ? { timelineChanged: true, outcome: "committed_unverified", verified: false, displacedTails: outcome.displacedTails, placedOn: outcome.placedOn } : null);
           var payload = {
             added: true,

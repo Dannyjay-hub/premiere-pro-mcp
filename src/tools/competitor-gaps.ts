@@ -366,6 +366,7 @@ export function getCompetitorGapTools(
               var performPlacement = function () { return __insertClipHonoringSyncLock(seq, placement.item, placementStartTicks, placement.trackIndex, placement.audioTrackIndex, "sync_locked"); };
               var outcome = placement.sourceInTicks === null ? performPlacement() : __placeWithSourceRange(seq, placement.item, placementStartTicks, placement.trackIndex, placement.audioTrackIndex, placement.sourceInTicks, placement.sourceOutTicks, performPlacement);
               if (!outcome.ok) {
+                if (outcome.refusedBeforeChange && !results.length) return __refuse("Batch insertion " + i + " was refused: " + outcome.error, outcome.refusalData);
                 var partialFailure = readFinalPlacements();
                 return __error("Batch insertion " + i + " failed after " + results.length + " completed placement(s): " + outcome.error,
                   outcome.changed || results.length ? { timelineChanged: true, outcome: "committed_unverified", verified: false, displacedTails: outcome.displacedTails, placedOn: outcome.placedOn, missingStreams: outcome.missingStreams, failedPlacement: i, completedPlacements: partialFailure.placements, driftedPlacements: partialFailure.driftedPlacements } : null);
