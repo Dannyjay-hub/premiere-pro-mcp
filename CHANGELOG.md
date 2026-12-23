@@ -43,6 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The `disabledClips` count in `get_timeline_summary` now includes disabled audio clips as well as video clips. Muted tracks alone do not increase the count.
 - `create_subsequence` no longer sets the recovery lock when Premiere creates nothing. With track targeting respected and no track targeted, Premiere returns no sequence; the tool now checks that no sequence appeared and refuses with `not_applied`, saying to target tracks or pass `ignore_track_targeting: true`. If a sequence does appear without being returned, the result stays uncertain and lists its ID.
 - `add_audio_transition` with a `track_index` past the last audio track now refuses with `not_applied` ("Audio track not found"). Premiere's QE lookup threw "Unknown error exception" for such an index before the tool's own check ran, which set the recovery lock.
+- Report evidence-backed display units for intrinsic Volume Level and Motion parameters, accept explicit display-unit writes with readback, and refuse unverified effect curves while preserving raw values.
 
 ## [1.33.0] - 2026-12-06
 
