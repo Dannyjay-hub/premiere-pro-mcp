@@ -288,6 +288,48 @@ describe("get_export_job_status", () => {
     });
   });
 
+  it.each(["progress", "queued"])("completes a whole file, unverified, when AME stops sending events after %s", async (last) => {
+    const host = makeHost();
+    const jobId = ((await start()).data as { jobId: string }).jobId;
+    if (last === "progress") host.handlers.onEncoderJobProgress("ame-7", 59.4);
+    else host.handlers.onEncoderJobQueued("ame-7");
+    writeFileSync(join(workDir, "episode.mp4"), "frames");
+    mockedProbe.mockResolvedValue(10);
+    expect(await status(jobId)).toMatchObject({ data: { status: "encoding" } });
+    expect(mockedProbe).not.toHaveBeenCalled();
+    expect(await status(jobId)).toMatchObject({
+      data: { status: "completed", terminal: false, verified: false, outcome: "committed_unverified", verificationIssues: ["no_ame_completion_event_observed"], reason: expect.stringContaining("no completion event"), evidence: { duration: { actualSeconds: 10, verified: true } } },
+    });
+    expect(mockedProbe).toHaveBeenCalledTimes(1);
+    // A late event still settles the job.
+    host.handlers.onEncoderJobComplete("ame-7", join(workDir, "episode.mp4"));
+    expect(await status(jobId)).toMatchObject({ data: { status: "completed", terminal: true, verified: true } });
+  });
+
+  it.each([[4, "does not match the export range"], [null, "could not be read"]])("keeps a stalled encode open when its duration is %s", async (actual, message) => {
+    const host = makeHost();
+    const jobId = ((await start()).data as { jobId: string }).jobId;
+    host.handlers.onEncoderJobProgress("ame-7", 59.4);
+    writeFileSync(join(workDir, "episode.mp4"), "frames");
+    mockedProbe.mockResolvedValue(actual);
+    await status(jobId);
+    expect(await status(jobId)).toMatchObject({ data: { status: "encoding", terminal: false, verified: false, progressPercent: 59.4, reason: expect.stringContaining(message) } });
+  });
+
+  it("does not call an encode finished while AME still reports progress", async () => {
+    const host = makeHost();
+    const jobId = ((await start()).data as { jobId: string }).jobId;
+    const store = () => (host.dollar.global.__premiereMcpAmeExportJobsV1 as { jobs: Record<string, { updatedAt: number }> }).jobs["ame-7"];
+    host.handlers.onEncoderJobProgress("ame-7", 40);
+    writeFileSync(join(workDir, "episode.mp4"), "frames");
+    mockedProbe.mockResolvedValue(10);
+    await status(jobId);
+    host.handlers.onEncoderJobProgress("ame-7", 60);
+    store().updatedAt += 1000;
+    expect((await status(jobId)).data).toMatchObject({ status: "encoding", progressPercent: 60 });
+    expect(mockedProbe).not.toHaveBeenCalled();
+  });
+
   it("reports unknown when Premiere is unreachable and no file exists, without failing the status read", async () => {
     makeHost();
     const jobId = ((await start()).data as { jobId: string }).jobId;

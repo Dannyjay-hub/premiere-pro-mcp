@@ -29,6 +29,8 @@ export interface ExportJobRecord {
   eventsBound: boolean;
   startedAt: number;
   lastObservation?: ExportJobObservation;
+  /** Host time of the newest AME event seen by the previous poll. */
+  lastEventAt?: number;
   /** Set once AME reports a progress value above 1, proving this host reports percent, not a fraction. */
   progressReportedAsPercent?: boolean;
   /** A terminal report is cached so later polls do not re-render a decision. */

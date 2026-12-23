@@ -68,6 +68,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `roll_edit` and `slide_edit` now say how much unused source the incoming clip has, and how much the edit needs, when there is not enough. `roll_edit` reported "not a valid tick value".
 - `overwrite_clip` accepts `streams: "video"` or `"audio"` to place only an item's picture or only its sound (#977). Premiere always places both, so the other stream goes to an unlocked track that is empty for the whole range and is removed again. Every clip on the other tracks is compared before and after, and the call refuses before any change when there is no free track.
 - `manage_markers_uxp` puts project-item markers on the source media's frame grid instead of the active sequence's. With a source and a sequence at different rates, a marker could land between source frames. If Premiere does not report the source rate, the requested time is kept and the result says `snapped: false`. Results also give the requested and applied times and the grid used.
+- `get_export_job_status` no longer reports a finished render as encoding for good when Adobe Media Encoder's completion event is lost (#1059). Once neither the file nor the encoder's progress has changed since the previous poll, a file with the expected duration is reported as `completed` but unverified. Otherwise the result says the encode may be paused or stopped.
 
 ## [1.33.0] - 2026-12-06
 
