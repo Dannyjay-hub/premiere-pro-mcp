@@ -92,6 +92,7 @@ export const WORKFLOW_TOOL_PACKS: readonly WorkflowToolPack[] = [
       "Read-only project, sequence, timeline, review, render-queue, and clip-metadata inspection before an editorial or delivery handoff.",
     tools: [
       "preview_replace_clip_audio",
+      "preview_tighten_pause",
       "verify_premiere_connection",
       "get_premiere_state",
       "get_full_project_overview",
@@ -191,6 +192,7 @@ export const WORKFLOW_TOOL_PACKS: readonly WorkflowToolPack[] = [
     description: "Transcript-locked dialogue analysis, preview, derivative assembly, captions, reframing, and structural review.",
     tools: [
       "preview_replace_clip_audio", "replace_clip_audio",
+      "preview_tighten_pause", "tighten_pause",
       "inspect_film_editorial_workflow",
       "verify_premiere_connection", "get_clip_transcript_uxp", "search_clip_transcript_uxp",
       "review_dialogue_candidates", "review_quote_paper_edit", "review_text_changes", "review_sync_evidence", "review_broll_placements",

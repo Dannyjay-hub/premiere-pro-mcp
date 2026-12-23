@@ -56,6 +56,7 @@ export function requireCapability(
 export const UNSAFE_TOOL_NAMES = new Set(["execute_extendscript", "send_raw_script", "evaluate_expression"]);
 
 const INSPECT_TOOL_NAMES = new Set([
+  "preview_tighten_pause",
   "ping",
   "can_execute",
   "get_operation_performance",
@@ -176,6 +177,7 @@ const FILESYSTEM_TOOL_NAMES = new Set([
 const TOOL_CAPABILITY_REQUIREMENTS: Readonly<Record<string, readonly Capability[]>> = {
   preview_replace_clip_audio: ["inspect", "filesystem"],
   replace_clip_audio: ["edit", "filesystem"],
+  tighten_pause: ["edit"],
   execute_extendscript: ["edit", "export", "filesystem", "unsafe-script"],
   send_raw_script: ["edit", "export", "filesystem", "unsafe-script"],
   evaluate_expression: ["edit", "export", "filesystem", "unsafe-script"],

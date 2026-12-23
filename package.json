@@ -87,7 +87,8 @@
     "docs/temporal-render-fixtures.matrix.json",
     "docs/source-range-placement.md",
     "docs/effect-parameter-units.md",
-    "docs/replace-clip-audio.md"
+    "docs/replace-clip-audio.md",
+    "docs/tighten-pause.md"
   ],
   "scripts": {
     "build": "node scripts/generate-adobe-api-inventory.mjs --check && node scripts/generate-uxp-js-api-inventory.mjs --check && tsc && node scripts/copy-adobe-uxp-coverage.mjs",

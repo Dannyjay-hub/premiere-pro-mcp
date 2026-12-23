@@ -630,3 +630,7 @@ The unit registry reuses established Volume Level and Motion Scale/Position/Rota
 ## Replacement audio
 
 The preview reads original source timing and bounded local mono 16 kHz audio through the existing PATH FFmpeg/FFprobe convention. Envelope correlation requires a distinct peak and raw PCM confirmation; ambiguous signals refuse. Explicit offsets remain caller evidence. Placement uses documented audio Track.overwriteClip with the existing metadata-aware mark restoration helper. Volume Level uses the existing established dB conversion, never a limiter curve. File-range EBU R128 measurements exclude source/clip effects and the rendered track/master mix. Native sync and reversal remain pending.
+
+## Internal pause edits
+
+`preview_tighten_pause` and `tighten_pause` use exact sequence frame ticks. Slip uses experimental QE razor as its primary split operation, then documented source In and timeline End changes. It refuses keyed/retimed clips, attached transitions, unreadable handles and incomplete linked selection. Separate audio needs no spare head: the kept tail advances its In; the removed interval becomes a reported tail gap. Range/source and unaffected downstream readback plus observed stack movement do not prove native audible sync or reversal.
