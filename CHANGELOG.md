@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- `get_export_job_status` no longer reports a finished render as encoding for good when Adobe Media Encoder's completion event is lost (#1059). Once neither the file nor the encoder's progress has changed since the previous poll, a file with the expected duration is reported as `completed` but unverified. Otherwise the result says the encode may be paused or stopped.
+
 ## [1.33.0] - 2026-12-06
 
 ### Added

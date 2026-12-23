@@ -744,6 +744,21 @@ async function describeExportJob(
   const verificationIssues: string[] = [];
   if (eventOutputPath && comparablePath(eventOutputPath) !== comparablePath(job.outputPath)) verificationIssues.push("ame_reported_a_different_output_path");
 
+  const probeDuration = async () => {
+    const actual = await probeMediaDurationSeconds(job.outputPath);
+    const expected = job.expectedDurationSeconds;
+    const tolerance = job.frameDurationSeconds !== null && job.frameDurationSeconds <= 1 ? job.frameDurationSeconds + 0.001 : null;
+    return { expected, actual, tolerance, matches: actual !== null && expected !== null && tolerance !== null && Math.abs(actual - expected) <= tolerance };
+  };
+  // AME's completion event can get lost after progress was reported, which left
+  // a finished render at "encoding, 59.4%" for good (#1059). Once neither the
+  // events nor the file moved since the previous poll, the duration decides.
+  const eventAt = eventsObserved ? hostData?.updatedAt as number : undefined;
+  const stalled = eventAt !== undefined && eventAt === job.lastEventAt && (hostState === "encoding" || hostState === "queued")
+    && stableAcrossWindow && stableSincePreviousPoll && !progressComplete;
+  job.lastEventAt = eventAt;
+  const stalledDuration = stalled ? await probeDuration() : null;
+
   let status: ExportJobStatus;
   let terminal = false;
   let reason: string | undefined;
@@ -756,7 +771,7 @@ async function describeExportJob(
   } else if (hostState === "cancelled") {
     status = "cancelled"; terminal = true;
     reason = "Adobe Media Encoder reported the job as cancelled. Any file at output_path may be partial.";
-  } else if (hostState === "complete" || (stableAcrossWindow && stableSincePreviousPoll && (!eventsObserved || (hostState === "encoding" && progressComplete)))) {
+  } else if (hostState === "complete" || (stableAcrossWindow && stableSincePreviousPoll && (!eventsObserved || stalledDuration?.matches === true || (hostState === "encoding" && progressComplete)))) {
     const completionEvent = hostState === "complete";
     if (!nonEmpty) {
       status = "failed";
@@ -766,10 +781,7 @@ async function describeExportJob(
       reason = "Adobe Media Encoder reported completion and the output file is still changing; poll again.";
     } else {
       status = "completed";
-      const actual = await probeMediaDurationSeconds(job.outputPath);
-      const expected = job.expectedDurationSeconds;
-      const tolerance = job.frameDurationSeconds !== null && job.frameDurationSeconds <= 1 ? job.frameDurationSeconds + 0.001 : null;
-      const durationVerified = actual !== null && expected !== null && tolerance !== null && Math.abs(actual - expected) <= tolerance;
+      const { expected, actual, tolerance, matches: durationVerified } = stalledDuration ?? await probeDuration();
       if (actual !== null && expected !== null && !durationVerified) verificationIssues.push("duration_mismatch");
       if (actual === null) verificationIssues.push("duration_probe_unavailable");
       if (!completionEvent) verificationIssues.push("no_ame_completion_event_observed");
@@ -779,10 +791,13 @@ async function describeExportJob(
       terminal = completionEvent;
       reason = completionEvent
         ? undefined
+        : stalledDuration
+        ? "Adobe Media Encoder reported this job but no completion event for it. The file has the expected duration and is unchanged since the previous poll, so the render looks finished. Confirm in AME or with verify_delivery_file before delivery."
         : "No Adobe Media Encoder completion event was observed (events may not reach this ExtendScript engine); the file is non-empty and unchanged across two polls. A paused encode can look the same, so confirm in AME or with verify_delivery_file before delivery.";
     }
   } else if (nonEmpty) {
     status = "encoding";
+    if (stalledDuration) reason = `Neither the file nor Adobe Media Encoder's progress changed since the previous poll, and the file's duration ${stalledDuration.actual === null ? "could not be read" : "does not match the export range"}. The encode may be paused, stopped, or still finishing; check AME if this repeats.`;
   } else if (!host.success) {
     status = "unknown";
     reason = `Premiere could not be asked for AME job events (${(host.error ?? "no response").slice(0, 300)}) and no output file exists yet. Unknown is not success; poll again.`;
