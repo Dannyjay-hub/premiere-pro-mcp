@@ -265,7 +265,7 @@ export function getMarkerTools(bridgeOptions: BridgeOptions) {
           for (var i = 0; i < before.length; i++) {
             if (Math.abs(before[i].ticks - targetTicks) < TICKS_PER_SECOND * 0.01) { target = i; break; }
           }
-          if (target < 0) return __refuse("No marker found at " + ${args.time_seconds} + "s");
+          if (target < 0) return __refuse("No marker found at " + ${args.time_seconds} + "s. Nothing was changed.");
           var markerBarrier = __rememberMarkerUndoBarrier(markerUndoBefore);
           if (!markerBarrier.ok) return __error(markerBarrier.error);
           markers.deleteMarker(before[target].marker);
@@ -354,7 +354,7 @@ export function getMarkerTools(bridgeOptions: BridgeOptions) {
             marker = seq.markers.getNextMarker(marker);
           }
           
-          if (!found) return __error("No marker found at " + ${args.time_seconds} + "s");
+          if (!found) return __refuse("No marker found at " + ${args.time_seconds} + "s. Nothing was changed.");
           ${MARKER_READBACK}
           var problems = __markerMismatches(marker, ${wanted});
           if (problems.length) {
