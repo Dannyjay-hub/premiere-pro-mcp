@@ -72,3 +72,20 @@ it.each([['insert_from_source', { scope: 'target_tracks' }], ['overwrite_from_so
     expect(h.marks[1]).toEqual([0, 175.3417]);
   },
 );
+
+// The item's own picture and sound marks differ here, but a one-call source range
+// gives both streams the same marks, so both must be looked for at the start time.
+it.each([
+  ['overwrite_clip', () => getAdvancedTools({}).overwrite_clip, { start_seconds: 0 }],
+  ['overwrite_from_source', () => getSourceMonitorTools({}).overwrite_from_source, {}],
+] as const)('%s verifies a source range on an item with different picture and sound marks', async (_name, get, args) => {
+  const h = host();
+  h.item.getProjectMetadata = () => '';
+  h.marks[1] = [2, 10];
+  h.marks[2] = [5, 12];
+  const r: any = await (get().handler as any)({ ...args, item_id: h.item.nodeId, source_in_seconds: 42, source_out_seconds: 44 });
+  expect(r.error).toBeUndefined();
+  expect(r.data).toMatchObject({ marksRestored: true });
+  expect(h.calls).toContain('place');
+  expect(h.marks).toEqual({ 1: [2, 10], 2: [5, 12] });
+});

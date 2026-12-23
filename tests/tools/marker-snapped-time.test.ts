@@ -102,7 +102,7 @@ describe("marker times between frames", () => {
     const h = host();
     h.at(10.48);
     const args = tool === "delete_marker" ? { time_seconds: 10.5 } : { time_seconds: 10.5, name: "renamed" };
-    await expect(getMarkerTools(options)[tool].handler(args as never)).resolves.toMatchObject({ success: false, error: "No marker found at 10.5s" });
+    await expect(getMarkerTools(options)[tool].handler(args as never)).resolves.toMatchObject({ success: false, error: "No marker found at 10.5s. Nothing was changed." });
     expect(h.list).toHaveLength(1);
   });
 });

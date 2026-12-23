@@ -1127,9 +1127,10 @@ export function getAdvancedTools(
           var audioReceives = !(audioSpan !== null && !isNaN(audioSpan) && !(audioSpan > 0));
           // Each stream lands at its own offset from the requested start when the
           // picture and sound marks differ (see __itemStreamMarks).
+          // A one-call source range gives both streams the same marks.
           var marks = __itemStreamMarks(item, videoReceives, audioReceives);
-          var videoOffset = marks.readable ? marks.videoOffset : 0;
-          var audioOffset = marks.readable ? marks.audioOffset : 0;
+          var videoOffset = ${args.source_in_seconds === undefined ? "marks.readable ? marks.videoOffset : 0" : "0"};
+          var audioOffset = ${args.source_in_seconds === undefined ? "marks.readable ? marks.audioOffset : 0" : "0"};
           var audioTrackChosen = null;
           if (${autoEmptyAudio ? "true" : "false"}) {
             // Lowest audio track with no clip overlapping the range the sound will

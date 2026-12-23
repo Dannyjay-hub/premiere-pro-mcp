@@ -295,8 +295,8 @@ export function getSourceMonitorTools(bridgeOptions: BridgeOptions) {
           // With different picture and sound marks one stream lands later than
           // the playhead (see __itemStreamMarks).
           var streamMarks = __itemStreamMarks(item, videoReceives, audioReceives);
-          var videoOffset = streamMarks.readable ? streamMarks.videoOffset : 0;
-          var audioOffset = streamMarks.readable ? streamMarks.audioOffset : 0;
+          var videoOffset = ${args.source_in_seconds === undefined ? "streamMarks.readable ? streamMarks.videoOffset : 0" : "0"};
+          var audioOffset = ${args.source_in_seconds === undefined ? "streamMarks.readable ? streamMarks.audioOffset : 0" : "0"};
           var frameTicks = seq.timebase ? parseFloat(seq.timebase) : NaN;
           if (!frameTicks || isNaN(frameTicks)) frameTicks = TICKS_PER_SECOND / 24;
           function __placementState(track, offsetTicks) {

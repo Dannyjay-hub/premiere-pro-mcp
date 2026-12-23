@@ -847,8 +847,8 @@ describe("overwrite_clip verification", () => {
 
     // Both refusals come before any write, so they report not_applied and set no recovery lock.
     const full = host([[unreadable]]);
-    const refused = await runWithUndoTracking(true, () => advanced.overwrite_clip.handler({ item_id: "nest", start_seconds: 2, audio_track_index: "auto_empty" }));
-    expect(refused).toMatchObject({ success: false, data: { code: "NO_EMPTY_AUDIO_TRACK", mutationOutcome: "not_applied" } });
+    const refusedFull = await runWithUndoTracking(true, () => advanced.overwrite_clip.handler({ item_id: "nest", start_seconds: 2, audio_track_index: "auto_empty" }));
+    expect(refusedFull).toMatchObject({ success: false, data: { code: "NO_EMPTY_AUDIO_TRACK", mutationOutcome: "not_applied" } });
     expect(full.overwriteClip).not.toHaveBeenCalled();
     const noLength = { ...item, getOutPoint: () => ({ ticks: "0" }), getInPoint: () => ({ ticks: "0" }) };
     mockedSendCommand.mockImplementationOnce(async (script) => JSON.parse(String(runInNewContext(`${getHelpersSource()}\n${script}`, {
