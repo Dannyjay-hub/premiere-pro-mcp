@@ -1125,10 +1125,16 @@ export function getAdvancedTools(
           var audioSpan = mediaSpan(2);
           var videoReceives = !(videoSpan !== null && !isNaN(videoSpan) && !(videoSpan > 0));
           var audioReceives = !(audioSpan !== null && !isNaN(audioSpan) && !(audioSpan > 0));
+          // Each stream lands at its own offset from the requested start when the
+          // picture and sound marks differ (see __itemStreamMarks).
+          var marks = __itemStreamMarks(item, videoReceives, audioReceives);
+          var videoOffset = marks.readable ? marks.videoOffset : 0;
+          var audioOffset = marks.readable ? marks.audioOffset : 0;
           var audioTrackChosen = null;
           if (${autoEmptyAudio ? "true" : "false"}) {
-            // Lowest audio track with no clip overlapping [start, start + span).
-            var placementSpan = ${args.source_in_seconds === undefined ? "(audioSpan !== null && audioSpan > 0) ? audioSpan : videoSpan" : `__secondsToTicks(${args.source_out_seconds} - ${args.source_in_seconds})`};
+            // Lowest audio track with no clip overlapping the range the sound will
+            // take, from the earlier In to the sound's Out.
+            var placementSpan = ${args.source_in_seconds === undefined ? "marks.readable && audioReceives ? audioOffset + marks.audioOut - marks.audioIn : (audioSpan !== null && audioSpan > 0 ? NaN : videoSpan)" : `__secondsToTicks(${args.source_out_seconds} - ${args.source_in_seconds})`};
             if (placementSpan === null || isNaN(placementSpan) || !(placementSpan > 0)) {
               return __refuse("audio_track_index auto_empty needs the item's duration, which Premiere did not report for " + item.name + ". Nothing was changed; pass an explicit audio_track_index.");
             }
@@ -1139,9 +1145,10 @@ export function getAdvancedTools(
               var occupied = false;
               var atClips = seq.audioTracks[at].clips;
               for (var ac = 0; ac < atClips.numItems; ac++) {
-                var clipStart = parseFloat(atClips[ac].start.ticks);
-                var clipEnd = parseFloat(atClips[ac].end.ticks);
-                if (clipStart < rangeEnd && clipEnd > rangeStart) { occupied = true; break; }
+                var clipStart = NaN, clipEnd = NaN;
+                try { clipStart = parseFloat(atClips[ac].start.ticks); clipEnd = parseFloat(atClips[ac].end.ticks); } catch (clipSpanError) {}
+                // A clip whose span cannot be read may sit in the range: never pick its track.
+                if (!isFinite(clipStart) || !isFinite(clipEnd) || (clipStart < rangeEnd && clipEnd > rangeStart)) { occupied = true; break; }
               }
               if (!occupied) audioTrackChosen = at;
             }
@@ -1151,7 +1158,7 @@ export function getAdvancedTools(
             audioTrackIndex = audioTrackChosen;
           }
 
-          function __placedClipOn(track) {
+          function __placedClipOn(track, offsetTicks) {
             for (var clipIndex = 0; clipIndex < track.clips.numItems; clipIndex++) {
               var clip = track.clips[clipIndex];
               var sourceId = "";
@@ -1159,14 +1166,14 @@ export function getAdvancedTools(
               if (sourceId !== wantedItemId) continue;
               var actualStartTicks = NaN;
               try { actualStartTicks = parseFloat(clip.start.ticks); } catch (startError) {}
-              if (!isNaN(actualStartTicks) && Math.abs(actualStartTicks - wantedStartTicks) <= frameTicks) return clip;
+              if (!isNaN(actualStartTicks) && Math.abs(actualStartTicks - (wantedStartTicks + offsetTicks)) <= frameTicks) return clip;
             }
             return null;
           }
-          function __isPlacedOn(track) { return __placedClipOn(track) !== null; }
+          function __isPlacedOn(track, offsetTicks) { return __placedClipOn(track, offsetTicks) !== null; }
 
-          var videoWasPlaced = __isPlacedOn(seq.videoTracks[${trackIndex}]);
-          var audioWasPlaced = __isPlacedOn(seq.audioTracks[audioTrackIndex]);
+          var videoWasPlaced = __isPlacedOn(seq.videoTracks[${trackIndex}], videoOffset);
+          var audioWasPlaced = __isPlacedOn(seq.audioTracks[audioTrackIndex], audioOffset);
           var placed = ${withSourceRangeCall(`__overwriteItemOnRequestedTracks(seq, item, startTicks, ${trackIndex}, audioTrackIndex, videoReceives, audioReceives)`, args, "startTicks", `${trackIndex}`, "audioTrackIndex")};
           if (!placed.ok) {
             if (placed.attempted) return __error(placed.error + " Inspect the timeline before retrying.", { outcome: "committed_unverified", verified: false, timelineChanged: null });
@@ -1176,8 +1183,8 @@ export function getAdvancedTools(
           // The call can return without adding anything on Premiere 26.x. Read
           // the target tracks back by source node ID and frame-snapped position
           // instead of trusting the method's return value or a clip-count delta.
-          var videoPlaced = __isPlacedOn(seq.videoTracks[${trackIndex}]);
-          var audioPlaced = __isPlacedOn(seq.audioTracks[audioTrackIndex]);
+          var videoPlaced = __isPlacedOn(seq.videoTracks[${trackIndex}], videoOffset);
+          var audioPlaced = __isPlacedOn(seq.audioTracks[audioTrackIndex], audioOffset);
           if (!videoPlaced && !audioPlaced) {
             return __error("overwrite_clip did not place project item " + item.name + " on either requested track at ${startSeconds}s. Premiere reported no verifiable timeline change.");
           }
@@ -1213,10 +1220,10 @@ export function getAdvancedTools(
           var storedRange = null;
           try { if (${args.source_in_seconds === undefined ? "true" : "false"}) storedRange = item.getProjectMetadata ? __subclipStoredRange(String(item.getProjectMetadata())) : null; } catch (storedRangeError) {}
           if (storedRange) {
-            var shiftChecks = [[audioPlaced, seq.audioTracks[audioTrackIndex], "audio"], [videoPlaced, seq.videoTracks[${trackIndex}], "video"]];
+            var shiftChecks = [[audioPlaced, seq.audioTracks[audioTrackIndex], "audio", audioOffset], [videoPlaced, seq.videoTracks[${trackIndex}], "video", videoOffset]];
             for (var sc = 0; sc < shiftChecks.length; sc++) {
               if (!shiftChecks[sc][0]) continue;
-              var placedClip = __placedClipOn(shiftChecks[sc][1]);
+              var placedClip = __placedClipOn(shiftChecks[sc][1], shiftChecks[sc][3]);
               var placedInTicks = NaN;
               try { placedInTicks = placedClip ? parseFloat(placedClip.inPoint.ticks) : NaN; } catch (placedInError) {}
               if (isNaN(placedInTicks)) continue;
