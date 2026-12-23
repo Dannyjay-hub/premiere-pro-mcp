@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - UXP `sequence.createPreset` and subclip creation read the project inventory before writing and refuse, with nothing applied, when it cannot be read. After the write they require exactly one new identity: a new, non-blank sequence GUID whose name reads back as requested, or a single new subclip with the requested name. Before, an unreadable inventory counted as empty, so an existing item with the same name could be reported as the new one, and the first of two new matches was taken.
 - When two callers share one UXP operation ID and the shared edit fails after it reached Premiere, the second caller now reports the same unknown outcome instead of "not applied", so its reply cannot clear the recovery lock.
 - When the Windows bridge permission check times out (`ETIMEDOUT`, for example while security software delays PowerShell), CEP commands and `verify_premiere_connection` no longer tell the user to delete the `premiere-mcp-bridge` folder. A timeout says nothing about the folder itself, so the advice is now to keep the folder and protection settings, look for delays starting PowerShell, and run the check again. The check still blocks dispatch, and every other refusal keeps the existing advice.
+- The `disabledClips` count in `get_timeline_summary` now includes disabled audio clips as well as video clips. Muted tracks alone do not increase the count.
 
 ## [1.33.0] - 2026-12-06
 
