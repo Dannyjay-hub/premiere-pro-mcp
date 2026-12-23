@@ -23,6 +23,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Many editing tools that refuse before changing anything no longer block the next edit with `HOST_RECOVERY_REQUIRED`. Examples are `move_clip_to_track` onto an occupied or locked track, `link_selection` with nothing selected, and lookups for a missing clip, bin or sequence. They now report `not_applied`.
 - `replace_clip` refuses a replacement whose media is a frame or more shorter than the original clip. Premiere accepts an Out mark past the end of the media, so a 2-second file could fill a 12-second slot, play 10 seconds of blank frames and still be reported as verified. When Premiere does not report where the media ends, the replacement is reported as `committed_unverified` with a warning.
 - `replace_clip` with a soft subclip plays the subclip's own range. It used to play the start of the source file instead and report the result as verified.
+### Changed
+
+- The CEP panel's chat history is wider, groups chats by date, and shows the matching message text while you search. Refreshing the list rereads only chats that changed, so the panel no longer stalls after each message once many chats are saved (#1040).
 
 ## [1.33.0] - 2026-12-06
 
