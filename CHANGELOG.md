@@ -50,6 +50,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `preview_tighten_pause` and `tighten_pause` cut a pause out of the middle of a clip on picture, original sound and a separately recorded or cleaned audio file at the same frames. Later clips and transitions stay where they are; the removed time becomes a reported gap at the end of the clip. Cut pieces of a linked pair are relinked and read back. `method: "ripple"` hands the range to `ripple_remove_timeline_ranges` with its own checks.
+- Two ways a session without a running CEP panel left `HOST_RECOVERY_REQUIRED` behind and blocked every later edit, even after a restart (#1068):
+  - Closing the client while a read-only command waits for Premiere no longer sets the recovery lock. An edit cut off the same way still does.
+  - An edit that no panel picks up before its timeout is withdrawn and reported as `not_applied` with the steps to open the panel. If an earlier command of the same tool call reached Premiere, or a panel had already claimed the edit, the outcome stays unknown.
+- `acknowledge_operation_recovery` now returns the current revisions in `data.currentRecovery` when it refuses a stale acknowledgement, so clients that do not offer `inspect_operation_recovery` can still clear the lock after review (#1068).
 
 ## [1.33.0] - 2026-12-06
 
