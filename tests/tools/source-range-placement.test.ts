@@ -89,6 +89,7 @@ it.each([
   expect(r.data).toMatchObject({ marksRestored: true });
   expect(h.calls).toContain('place');
   expect(h.marks).toEqual({ 1: [2, 10], 2: [5, 12] });
+});
 
 // Refusing before any mark or clip is written must not lock later edits.
 const refusalCases = [...cases, ['add_to_timeline_batch', () => ({ handler: ({ start_seconds: _start, scope: _scope, ...clip }: any) => getCompetitorGapTools({}).add_to_timeline_batch.handler({ clips: [clip] }) }), {}]] as const;
