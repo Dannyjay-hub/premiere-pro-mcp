@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When the Windows bridge permission check times out (`ETIMEDOUT`, for example while security software delays PowerShell), CEP commands and `verify_premiere_connection` no longer tell the user to delete the `premiere-mcp-bridge` folder. A timeout says nothing about the folder itself, so the advice is now to keep the folder and protection settings, look for delays starting PowerShell, and run the check again. The check still blocks dispatch, and every other refusal keeps the existing advice.
 - The `disabledClips` count in `get_timeline_summary` now includes disabled audio clips as well as video clips. Muted tracks alone do not increase the count.
 - `create_subsequence` no longer sets the recovery lock when Premiere creates nothing. With track targeting respected and no track targeted, Premiere returns no sequence; the tool now checks that no sequence appeared and refuses with `not_applied`, saying to target tracks or pass `ignore_track_targeting: true`. If a sequence does appear without being returned, the result stays uncertain and lists its ID.
+- `add_audio_transition` with a `track_index` past the last audio track now refuses with `not_applied` ("Audio track not found"). Premiere's QE lookup threw "Unknown error exception" for such an index before the tool's own check ran, which set the recovery lock.
 
 ## [1.33.0] - 2026-12-06
 
