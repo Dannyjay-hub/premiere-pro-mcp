@@ -44,6 +44,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `create_subsequence` no longer sets the recovery lock when Premiere creates nothing. With track targeting respected and no track targeted, Premiere returns no sequence; the tool now checks that no sequence appeared and refuses with `not_applied`, saying to target tracks or pass `ignore_track_targeting: true`. If a sequence does appear without being returned, the result stays uncertain and lists its ID.
 - `add_audio_transition` with a `track_index` past the last audio track now refuses with `not_applied` ("Audio track not found"). Premiere's QE lookup threw "Unknown error exception" for such an index before the tool's own check ran, which set the recovery lock.
 - Report evidence-backed display units for intrinsic Volume Level and Motion parameters, accept explicit display-unit writes with readback, and refuse unverified effect curves while preserving raw values.
+### Added
+
+- `preview_replace_clip_audio` and `replace_clip_audio` swap a clip's sound for a cleaned audio file. The preview finds the sync point, including inside a cleaned copy of the whole recording, and refuses weak or ambiguous matches. Apply places only the matching range on an audio track that is free across the clip, mutes the original sound without touching the picture, and can set Volume Level to a measured loudness target. Files containing video are refused. The result reports no undo count, because Premiere's undo index also counts redo entries an earlier undo discarded, and says when an undo leaves the original muted.
 
 ## [1.33.0] - 2026-12-06
 
