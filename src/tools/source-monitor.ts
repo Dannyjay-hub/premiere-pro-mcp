@@ -326,7 +326,7 @@ export function getSourceMonitorTools(bridgeOptions: BridgeOptions) {
           var placed = ${withSourceRangeCall(`__overwriteItemOnRequestedTracks(seq, item, pos, ${vTrack}, ${aTrack}, videoReceives, audioReceives)`, args, "pos", `${vTrack}`, `${aTrack}`)};
           if (!placed.ok) {
             if (placed.attempted) return __error(placed.error + ". Inspect the timeline before retrying.", { outcome: "failed", mutationAttempted: true, mutationOutcome: "unknown", verified: false, timelineChanged: null });
-            return __error(placed.error);
+            return placed.sourceMarksAttempted ? __error(placed.error) : __refuse(placed.error);
           }
           var videoAfter = null, audioAfter = null;
           try {
