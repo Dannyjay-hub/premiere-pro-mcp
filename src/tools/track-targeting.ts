@@ -512,7 +512,7 @@ export function getTrackTargetingTools(bridgeOptions: BridgeOptions) {
           // drop-frame and lands early (2 frames after one minute, 28 frames at
           // 16 minutes on 25.2.3), so let Premiere format it.
           var __razorFrameTicks = parseFloat(seq.timebase);
-          if (!isFinite(__razorFrameTicks) || __razorFrameTicks <= 0) return __error("Sequence frame timebase is unreadable; no razor was attempted.");
+          if (!isFinite(__razorFrameTicks) || __razorFrameTicks <= 0) return __refuse("Sequence frame timebase is unreadable; no razor was attempted.");
           var __razorTc = __qeTimecodeForTicks(seq, ticks).timecode;
           function __hasBoundaryAt(domTrack, tickValue) {
             for (var b = 0; b < domTrack.clips.numItems; b++) {
@@ -1112,6 +1112,7 @@ export function getTrackTargetingTools(bridgeOptions: BridgeOptions) {
           }
           if (!motion) return __refuse("The clip has no Motion component; nothing was changed.");
           var scaled = __setMotionScale(motion, ${args.scale});
+          if (!scaled.ok && scaled.refusedBeforeChange) return __refuse(scaled.error);
           if (!scaled.ok) return __error(scaled.error);
           return __result({ scale: ${args.scale}, clip: clip.name, uniformScale: scaled.uniform, verified: true });
         `);
@@ -1680,14 +1681,14 @@ export function getTrackTargetingTools(bridgeOptions: BridgeOptions) {
 
           if ("${escapeForExtendScript(args.target)}" === "track") {
             var tracks = ${(args.track_type || "video") === "video" ? "seq.videoTracks" : "seq.audioTracks"};
-            if (${args.track_index ?? 0} >= tracks.numTracks) return __error("Track index out of range");
+            if (${args.track_index ?? 0} >= tracks.numTracks) return __refuse("Track index out of range");
             setOnTrack(tracks[${args.track_index ?? 0}], ${args.track_type === "audio"});
           } else {
             for (var t = 0; t < seq.videoTracks.numTracks; t++) setOnTrack(seq.videoTracks[t], false);
             for (var t = 0; t < seq.audioTracks.numTracks; t++) setOnTrack(seq.audioTracks[t], true);
           }
 
-          if (candidates === 0) return __error("No clips matched target '${escapeForExtendScript(args.target)}'. Select clips first or choose target 'track' or 'all'.");
+          if (candidates === 0) return __refuse("No clips matched target '${escapeForExtendScript(args.target)}'. Select clips first or choose target 'track' or 'all'.");
           if (failures.length) return __error("Premiere did not apply the requested enabled state to " + failures.length + " clip(s): " + failures.join("; "), disabledReceipt({ outcome: "committed_unverified", verified: false, affected: count }));
           return __result(disabledReceipt({ affected: count, enabled: ${args.enabled}, verified: true }));
         `);
