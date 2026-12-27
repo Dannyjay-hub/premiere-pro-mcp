@@ -67,6 +67,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `lift_selection` and `extract_selection` now check the remaining pieces on each targeted track so a misplaced clip cannot pass on total duration alone.
 - `remove_selected_clips` and non-ripple `remove_from_timeline` check the remaining clips before confirming removal. A missing target ID alone could hide a lost or shifted neighbour.
 - The volume tools (`get_clip_volume`, `set_clip_volume`, `set_clips_volume`, `adjust_audio_levels`, `add_audio_keyframes`, `setup_ducking`), the dB readout for Volume > Level, and the sequence audio check in `transcribe_audio` find the level in every language Premiere ships. Only the English and Spanish names were known, so they refused on a German host, where it is called "Pegel" (#1110). The names come from Premiere 26.5.2's own dictionaries.
+- `edit_timeline_uxp` `insert` and `overwrite` report the transitions Premiere removes. An insert at a cut could delete the video transition there without saying so. `transitionsRemoved` gives the track, the number removed and the ones that were at the edit point, with a note to undo once or add them again. When transitions cannot be read, `transitionsChecked` is false.
 
 ## [1.33.0] - 2026-12-06
 
