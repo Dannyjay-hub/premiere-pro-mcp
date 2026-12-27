@@ -66,6 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `move_clip_to_track` now refuses when a transition touches the clip or the destination range. Premiere 26.5.2 silently dropped the clip's dissolves and fades in the move, and the tool still reported it as verified. It also refuses when the clips on either track cannot be read, and checks the moved source and the neighbouring clips afterwards.
 - `lift_selection` and `extract_selection` now check the remaining pieces on each targeted track so a misplaced clip cannot pass on total duration alone.
 - `remove_selected_clips` and non-ripple `remove_from_timeline` check the remaining clips before confirming removal. A missing target ID alone could hide a lost or shifted neighbour.
+- The volume tools (`get_clip_volume`, `set_clip_volume`, `set_clips_volume`, `adjust_audio_levels`, `add_audio_keyframes`, `setup_ducking`), the dB readout for Volume > Level, and the sequence audio check in `transcribe_audio` find the level in every language Premiere ships. Only the English and Spanish names were known, so they refused on a German host, where it is called "Pegel" (#1110). The names come from Premiere 26.5.2's own dictionaries.
 
 ## [1.33.0] - 2026-12-06
 

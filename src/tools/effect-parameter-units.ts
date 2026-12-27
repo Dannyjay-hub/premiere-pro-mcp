@@ -1,11 +1,12 @@
 import type { CommandResult } from "../bridge/file-bridge.js";
+import { VOLUME_LEVEL_NAMES } from "../bridge/volume-level-names.js";
 import { premiereLevelToDb } from "./track-targeting.js";
 const motion=["AE.ADBE Motion","ADBE Motion"];
 export const EFFECT_UNIT_RULES = [
  {matchNames:motion,names:["Scale"],kind:"identity",unit:"percent",evidence:"Existing set_scale/set_clip_transform raw-percent contract and stored-value fixtures in track-targeting.ts.",status:"existing_tool_contract"},
  {matchNames:motion,names:["Rotation"],kind:"identity",unit:"degrees",evidence:"Existing set_rotation writes degrees directly and verifies stored Rotation in track-targeting.ts.",status:"existing_tool_contract"},
  {matchNames:motion,names:["Position"],kind:"position",unit:"pixels",evidence:"Existing set_position and __sequenceFrameSize convert sequence pixels to normalized Motion Position; RESEARCH.md records center 0.5,0.5.",status:"existing_tool_contract"},
- {matchNames:["audioVolume","AE.ADBE Volume"],matchPrefix:"Internal Volume ",names:["Level","Nivel"],kind:"volume",unit:"dB",evidence:"Existing Volume Level conversion in audio.ts and track-targeting.ts: raw 1 is +15 dB, raw 0 is silence.",status:"existing_tool_contract"},
+ {matchNames:["audioVolume","AE.ADBE Volume"],matchPrefix:"Internal Volume ",names:VOLUME_LEVEL_NAMES,kind:"volume",unit:"dB",evidence:"Existing Volume Level conversion in audio.ts and track-targeting.ts: raw 1 is +15 dB, raw 0 is silence.",status:"existing_tool_contract"},
 ] as const;
 export const EFFECT_UNIT_AUDIT = [
  {effect:"Hard Limiter",controls:"Input Boost, Maximum Amplitude, Look-Ahead, Release",status:"unverified_needs_live",reason:"Normalized values do not establish the displayed dB or time curve."},
