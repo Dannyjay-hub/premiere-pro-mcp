@@ -63,6 +63,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `overwrite_clip` accepts `streams: "video"` or `"audio"` to place only an item's picture or only its sound (#977). Premiere always places both, so the other stream goes to an unlocked track that is empty for the whole range and is removed again. Every clip on the other tracks is compared before and after, and the call refuses before any change when there is no free track.
 - `manage_markers_uxp` puts project-item markers on the source media's frame grid instead of the active sequence's. With a source and a sequence at different rates, a marker could land between source frames. If Premiere does not report the source rate, the requested time is kept and the result says `snapped: false`. Results also give the requested and applied times and the grid used.
 - `get_export_job_status` no longer reports a finished render as encoding for good when Adobe Media Encoder's completion event is lost (#1059). Once neither the file nor the encoder's progress has changed since the previous poll, a file with the expected duration is reported as `completed` but unverified. Otherwise the result says the encode may be paused or stopped.
+- `move_clip_to_track` now refuses when a transition touches the clip or the destination range. Premiere 26.5.2 silently dropped the clip's dissolves and fades in the move, and the tool still reported it as verified. It also refuses when the clips on either track cannot be read, and checks the moved source and the neighbouring clips afterwards.
+- `lift_selection` and `extract_selection` now check the remaining pieces on each targeted track so a misplaced clip cannot pass on total duration alone.
+- `remove_selected_clips` and non-ripple `remove_from_timeline` check the remaining clips before confirming removal. A missing target ID alone could hide a lost or shifted neighbour.
 
 ## [1.33.0] - 2026-12-06
 
