@@ -122,13 +122,13 @@ function premiereClipScript(nodeId: string, plan?: Plan): string {
       if (match === "AE.ADBE Opacity") {
         for (var op = 0; op < component.properties.numItems; op++) {
           var opProp = component.properties[op];
-          if (String(opProp.displayName) === "Opacity" && (opProp.isTimeVarying() || Math.abs(Number(opProp.getValue()) - 100) > 0.001)) notCarried.push("Opacity");
+          if (__videoIntrinsicPropertyMatches(opProp, "Opacity") && (opProp.isTimeVarying() || Math.abs(Number(opProp.getValue()) - 100) > 0.001)) notCarried.push("Opacity");
         }
       } else if (match === "AE.ADBE Motion") {
         var changed = false;
         for (var mp = 0; mp < component.properties.numItems; mp++) {
           var motionProp = component.properties[mp];
-          var label = String(motionProp.displayName);
+          var label = __videoIntrinsicName(motionProp.displayName);
           var value = null;
           try { if (motionProp.isTimeVarying()) { changed = true; continue; } value = motionProp.getValue(); } catch (motionError) { continue; }
           if ((label === "Position" || label === "Anchor Point") && value && value.length === 2 && (Math.abs(value[0] - 0.5) > 0.0001 || Math.abs(value[1] - 0.5) > 0.0001)) changed = true;
