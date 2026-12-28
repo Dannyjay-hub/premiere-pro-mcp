@@ -727,7 +727,7 @@ export function getEditorRequestTools(bridgeOptions: BridgeOptions) {
 
     export_sequence_edl: {
       description:
-        "Generate a CMX 3600 EDL for one video or audio track of a sequence from Premiere timeline readback (cuts, reels, source/record timecode, M2 lines for retimed clips), self-validate it, and return it inline or write it inside an approved workspace. Premiere is only read; this is not a Premiere-native export. Long sequences can use a longer timeout (default 30 minutes).",
+        "Generate a CMX 3600 EDL for one video or audio track of a sequence from Premiere timeline readback (cuts, reels, source/record timecode, M2 lines for retimed clips), with source timecode in each clip's own frame rate, self-validate it, and return it inline or write it inside an approved workspace. Premiere is only read; this is not a Premiere-native export. Long sequences can use a longer timeout (default 30 minutes).",
       parameters: {
         type: "object" as const,
         additionalProperties: false,
@@ -736,7 +736,7 @@ export function getEditorRequestTools(bridgeOptions: BridgeOptions) {
           track_type: { type: "string", enum: [...EDL_TRACK_TYPES], description: "Track type to export (default video)." },
           track_index: { type: "integer", minimum: 0, maximum: 255, description: "Track index to export (default 0)." },
           frame_rate: { type: "number", enum: [...CMX_TIMECODE_RATES], description: "Override the CMX timecode rate; defaults to the sequence rate (23.976 is written as 24). Frames are still counted at the sequence's true rate when this only relabels it (24 on 23.976, 30 on 29.97)." },
-          drop_frame: { type: "boolean", description: "Write drop-frame timecode (29.97/59.94 only). Defaults to the sequence display format." },
+          drop_frame: { type: "boolean", description: "Write drop-frame timecode (29.97/59.94 only). Defaults to the sequence display format. Source timecode follows each clip's own media." },
           title: { type: "string", minLength: 1, maxLength: MAX_EDL_TITLE_LENGTH, description: "TITLE line (default: the sequence name)." },
           reel_mode: { type: "string", enum: [...REEL_MODES], description: "How reel names are derived: clip_name (default), tape_name (XMP tapeName when present), or numbered." },
           include_disabled: { type: "boolean", description: "Include disabled clips as events (default false)." },
@@ -798,6 +798,21 @@ export function getEditorRequestTools(bridgeOptions: BridgeOptions) {
             var displayFormat = Number(seq.videoDisplayFormat);
             dropFrame = displayFormat === 102 || displayFormat === 106;
           } catch (formatError) {}
+          // The source's own start timecode and rate, as the Project panel shows them.
+          var mediaColumns = {};
+          function readMediaColumns(item) {
+            var key = "item:" + String(item.nodeId);
+            if (mediaColumns[key]) return mediaColumns[key];
+            var columns = { start: null, timebase: null };
+            try {
+              var packet = String(item.getProjectMetadata() || "");
+              var startMatch = /Column[.]Intrinsic[.]MediaStart>([^<]{1,32})</.exec(packet);
+              var baseMatch = /Column[.]Intrinsic[.]MediaTimebase>([^<]{1,32})</.exec(packet);
+              if (startMatch && baseMatch) { columns.start = startMatch[1]; columns.timebase = baseMatch[1]; }
+            } catch (columnError) {}
+            mediaColumns[key] = columns;
+            return columns;
+          }
           var clips = [];
           for (var c = 0; c < track.clips.numItems; c++) {
             var clip = track.clips[c];
@@ -822,6 +837,8 @@ export function getEditorRequestTools(bridgeOptions: BridgeOptions) {
               if (item) {
                 info.projectItemName = item.name;
                 try { var mediaStart = item.startTime(); if (mediaStart && mediaStart.ticks !== undefined) { info.mediaStartSeconds = __ticksToSeconds(mediaStart.ticks); info.mediaStartTicks = String(mediaStart.ticks); } } catch (startError) {}
+                var columns = readMediaColumns(item);
+                if (columns.start !== null) { info.mediaStartTimecode = columns.start; info.mediaTimebase = columns.timebase; }
                 ${wantsTape ? `try {
                   var xmp = String(item.getXMPMetadata() || "");
                   var tape = xmp.match(/<xmpDM:tapeName>([^<]{1,64})<\\/xmpDM:tapeName>/) || xmp.match(/xmpDM:tapeName="([^"]{1,64})"/);
