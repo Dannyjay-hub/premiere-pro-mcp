@@ -21,6 +21,8 @@ export interface CmxEvent {
   sourceOut: string;
   recordIn: string;
   recordOut: string;
+  /** Frame rate of the source timecode, when a SOURCE TIMECODE comment says it differs from the list. */
+  sourceTimecodeRate?: number;
 }
 
 export interface CmxEdl {
@@ -30,6 +32,7 @@ export interface CmxEdl {
   unrecognizedEventLines: Array<{ line: number; text: string }>;
 }
 
+const SOURCE_TIMECODE_PATTERN = /^\*\s*SOURCE TIMECODE:\s*(\d{1,2}(?:\.\d{1,3})?) FPS\b/i;
 const EVENT_PATTERN = /^\s*(\d{1,4})\s+(\S+)\s+(\S+)\s+([CDW])(?:\s+(\d{1,3}))?\s+(\d{2}[:;]\d{2}[:;]\d{2}[:;]\d{2})\s+(\d{2}[:;]\d{2}[:;]\d{2}[:;]\d{2})\s+(\d{2}[:;]\d{2}[:;]\d{2}[:;]\d{2})\s+(\d{2}[:;]\d{2}[:;]\d{2}[:;]\d{2})\s*$/i;
 
 export function parseCmx3600Edl(contents: string): CmxEdl {
@@ -41,6 +44,12 @@ export function parseCmx3600Edl(contents: string): CmxEdl {
     const line = sourceLine.trimEnd();
     if (/^TITLE\s*:/i.test(line)) { title = line.replace(/^TITLE\s*:\s*/i, "").trim() || null; continue; }
     if (/^FCM\s*:/i.test(line)) { frameCodeMode = line.replace(/^FCM\s*:\s*/i, "").trim() || null; continue; }
+    const sourceRate = line.match(SOURCE_TIMECODE_PATTERN);
+    if (sourceRate) {
+      const fps = Number(sourceRate[1]);
+      if (events.length && fps >= 1) events[events.length - 1].sourceTimecodeRate = fps;
+      continue;
+    }
     if (!/^\s*\d/.test(line)) continue;
     const match = line.match(EVENT_PATTERN);
     if (!match) {
@@ -57,16 +66,14 @@ export function parseCmx3600Edl(contents: string): CmxEdl {
   return { title, frameCodeMode, events, unrecognizedEventLines };
 }
 
-function nominalRate(rate: CmxFrameRate): number { return rate === 29.97 ? 30 : rate === 59.94 ? 60 : rate; }
-
-export function timecodeToFrames(timecode: string, frameRate: CmxFrameRate): number {
+export function timecodeToFrames(timecode: string, frameRate: number): number {
   // Drop-frame ends in a semicolon; Premiere also writes the other separators
   // as semicolons (00;01;00;02). Semicolons before a colon frame separator are refused.
   const match = timecode.match(/^(\d{2})([:;])(\d{2})([:;])(\d{2})([:;])(\d{2})$/);
   if (!match || (match[6] === ":" && (match[2] === ";" || match[4] === ";"))) throw new Error(`Invalid timecode: ${timecode}`);
   const [, hoursText, , minutesText, , secondsText, separator, framesText] = match;
   const hours = Number(hoursText), minutes = Number(minutesText), seconds = Number(secondsText), frames = Number(framesText);
-  const nominal = nominalRate(frameRate);
+  const nominal = Math.round(frameRate);
   if (minutes > 59 || seconds > 59 || frames >= nominal) throw new Error(`Invalid timecode fields: ${timecode}`);
   if (separator === ";") {
     if (frameRate !== 29.97 && frameRate !== 59.94) throw new Error(`Drop-frame separator is only supported at 29.97 or 59.94 fps: ${timecode}`);
@@ -93,7 +100,8 @@ export function validateCmx3600Edl(edl: CmxEdl, frameRate: CmxFrameRate): CmxVal
     if (seen.has(event.eventNumber)) errors.push(`Event ${event.eventNumber} is duplicated`);
     seen.add(event.eventNumber);
     try {
-      const sourceIn = timecodeToFrames(event.sourceIn, frameRate), sourceOut = timecodeToFrames(event.sourceOut, frameRate);
+      const sourceRate = event.sourceTimecodeRate ?? frameRate;
+      const sourceIn = timecodeToFrames(event.sourceIn, sourceRate), sourceOut = timecodeToFrames(event.sourceOut, sourceRate);
       const recordIn = timecodeToFrames(event.recordIn, frameRate), recordOut = timecodeToFrames(event.recordOut, frameRate);
       if (sourceOut <= sourceIn) errors.push(`Event ${event.eventNumber} has a non-positive source duration`);
       if (recordOut <= recordIn) errors.push(`Event ${event.eventNumber} has a non-positive record duration`);

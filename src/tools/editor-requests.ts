@@ -727,7 +727,7 @@ export function getEditorRequestTools(bridgeOptions: BridgeOptions) {
 
     export_sequence_edl: {
       description:
-        "Generate a CMX 3600 EDL for one video or audio track of a sequence from Premiere timeline readback (cuts, reels, source/record timecode, M2 lines for retimed clips), self-validate it, and return it inline or write it inside an approved workspace. Premiere is only read; this is not a Premiere-native export. Long sequences can use a longer timeout (default 30 minutes).",
+        "Generate a CMX 3600 EDL for one video or audio track of a sequence from Premiere timeline readback (cuts, reels, source/record timecode, M2 lines for retimed clips), with source timecode in each clip's own frame rate, self-validate it, and return it inline or write it inside an approved workspace. Premiere is only read; this is not a Premiere-native export. Long sequences can use a longer timeout (default 30 minutes).",
       parameters: {
         type: "object" as const,
         additionalProperties: false,
@@ -735,12 +735,12 @@ export function getEditorRequestTools(bridgeOptions: BridgeOptions) {
           sequence_id: { type: "string", minLength: 1, maxLength: 512, description: "Sequence ID or name. Defaults to the active sequence." },
           track_type: { type: "string", enum: [...EDL_TRACK_TYPES], description: "Track type to export (default video)." },
           track_index: { type: "integer", minimum: 0, maximum: 255, description: "Track index to export (default 0)." },
-          frame_rate: { type: "number", enum: [...CMX_TIMECODE_RATES], description: "Override the CMX timecode rate; defaults to the sequence rate (23.976 is written as 24)." },
-          drop_frame: { type: "boolean", description: "Write drop-frame timecode (29.97/59.94 only). Defaults to the sequence display format." },
+          frame_rate: { type: "number", enum: [...CMX_TIMECODE_RATES], description: "Override the CMX timecode rate; defaults to the sequence rate (23.976 is written as 24). Frames are still counted at the sequence's true rate when this only relabels it (24 on 23.976, 30 on 29.97)." },
+          drop_frame: { type: "boolean", description: "Write drop-frame timecode (29.97/59.94 only). Defaults to the sequence display format. Source timecode follows each clip's own media." },
           title: { type: "string", minLength: 1, maxLength: MAX_EDL_TITLE_LENGTH, description: "TITLE line (default: the sequence name)." },
           reel_mode: { type: "string", enum: [...REEL_MODES], description: "How reel names are derived: clip_name (default), tape_name (XMP tapeName when present), or numbered." },
           include_disabled: { type: "boolean", description: "Include disabled clips as events (default false)." },
-          record_start_seconds: { type: "number", minimum: 0, maximum: 86400, description: "Record timecode origin in seconds (default: the sequence zero point)." },
+          record_start_seconds: { type: "number", minimum: 0, maximum: 86400, description: "Record timecode origin in real seconds (default: the sequence zero point). At 23.976 and 29.97, timecode 01:00:00:00 is 3603.6 seconds, not 3600." },
           include_clip_name_comments: { type: "boolean", description: "Emit '* FROM CLIP NAME:' comments (default true)." },
           output_path: { type: "string", maxLength: MAX_PATH_LENGTH, description: "Optional absolute .edl path to write. Requires approved_workspace_path; the file must not already exist. When omitted the EDL text is returned inline." },
           approved_workspace_path: { type: "string", maxLength: MAX_PATH_LENGTH, description: "Absolute existing directory that must contain output_path. Required with output_path." },
@@ -791,12 +791,28 @@ export function getEditorRequestTools(bridgeOptions: BridgeOptions) {
           var frameTicks = parseFloat(seq.timebase);
           var frameRate = frameTicks > 0 ? TICKS_PER_SECOND / frameTicks : null;
           var zeroPoint = 0;
-          try { zeroPoint = __ticksToSeconds(seq.zeroPoint); } catch (zeroError) {}
+          var zeroPointTicks = null;
+          try { zeroPoint = __ticksToSeconds(seq.zeroPoint); zeroPointTicks = String(seq.zeroPoint); } catch (zeroError) {}
           var dropFrame = false;
           try {
             var displayFormat = Number(seq.videoDisplayFormat);
             dropFrame = displayFormat === 102 || displayFormat === 106;
           } catch (formatError) {}
+          // The source's own start timecode and rate, as the Project panel shows them.
+          var mediaColumns = {};
+          function readMediaColumns(item) {
+            var key = "item:" + String(item.nodeId);
+            if (mediaColumns[key]) return mediaColumns[key];
+            var columns = { start: null, timebase: null };
+            try {
+              var packet = String(item.getProjectMetadata() || "");
+              var startMatch = /Column[.]Intrinsic[.]MediaStart>([^<]{1,32})</.exec(packet);
+              var baseMatch = /Column[.]Intrinsic[.]MediaTimebase>([^<]{1,32})</.exec(packet);
+              if (startMatch && baseMatch) { columns.start = startMatch[1]; columns.timebase = baseMatch[1]; }
+            } catch (columnError) {}
+            mediaColumns[key] = columns;
+            return columns;
+          }
           var clips = [];
           for (var c = 0; c < track.clips.numItems; c++) {
             var clip = track.clips[c];
@@ -807,6 +823,10 @@ export function getEditorRequestTools(bridgeOptions: BridgeOptions) {
               endSeconds: __ticksToSeconds(clip.end.ticks),
               inPointSeconds: __ticksToSeconds(clip.inPoint.ticks),
               outPointSeconds: __ticksToSeconds(clip.outPoint.ticks),
+              startTicks: String(clip.start.ticks),
+              endTicks: String(clip.end.ticks),
+              inPointTicks: String(clip.inPoint.ticks),
+              outPointTicks: String(clip.outPoint.ticks),
               enabled: true,
               speed: 100
             };
@@ -816,7 +836,9 @@ export function getEditorRequestTools(bridgeOptions: BridgeOptions) {
               var item = clip.projectItem;
               if (item) {
                 info.projectItemName = item.name;
-                try { var mediaStart = item.startTime(); if (mediaStart && mediaStart.ticks !== undefined) info.mediaStartSeconds = __ticksToSeconds(mediaStart.ticks); } catch (startError) {}
+                try { var mediaStart = item.startTime(); if (mediaStart && mediaStart.ticks !== undefined) { info.mediaStartSeconds = __ticksToSeconds(mediaStart.ticks); info.mediaStartTicks = String(mediaStart.ticks); } } catch (startError) {}
+                var columns = readMediaColumns(item);
+                if (columns.start !== null) { info.mediaStartTimecode = columns.start; info.mediaTimebase = columns.timebase; }
                 ${wantsTape ? `try {
                   var xmp = String(item.getXMPMetadata() || "");
                   var tape = xmp.match(/<xmpDM:tapeName>([^<]{1,64})<\\/xmpDM:tapeName>/) || xmp.match(/xmpDM:tapeName="([^"]{1,64})"/);
@@ -831,6 +853,7 @@ export function getEditorRequestTools(bridgeOptions: BridgeOptions) {
             id: String(seq.sequenceID),
             frameRate: frameRate,
             zeroPointSeconds: zeroPoint,
+            zeroPointTicks: zeroPointTicks,
             dropFrame: dropFrame,
             tracks: [{ type: "${trackType}", index: trackIndex, name: track.name, clips: clips }]
           });
