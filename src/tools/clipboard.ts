@@ -94,10 +94,10 @@ function buildPasteClipAttributesScript(args: PasteClipAttributesArgs): string {
       }
       return false;
     }
-    function isIntrinsic(name) { return inList(INTRINSIC, name); }
+    function isIntrinsic(comp) { return inList(INTRINSIC, __intrinsicComponentName(comp)); }
     function isWanted(comp) {
-      if (componentFilter) return inList(componentFilter, comp.displayName) || inList(componentFilter, comp.matchName);
-      return comp.displayName !== "Time Remapping";
+      if (componentFilter) return inList(componentFilter, comp.displayName) || inList(componentFilter, comp.matchName) || inList(componentFilter, __intrinsicComponentName(comp));
+      return __intrinsicComponentName(comp) !== "Time Remapping";
     }
     function sameValue(actual, expected) {
       var actualIsArray = actual instanceof Array;
@@ -339,7 +339,7 @@ function buildPasteClipAttributesScript(args: PasteClipAttributesArgs): string {
       return record(base);
     }
 
-    function copyStatic(componentName, srcProp, tgtProp, base) {
+    function copyStatic(comp, srcProp, tgtProp, base) {
       var value;
       try { value = srcProp.getValue(); } catch (eGet) { value = undefined; }
       if (!isCopyable(value)) {
@@ -355,7 +355,7 @@ function buildPasteClipAttributesScript(args: PasteClipAttributesArgs): string {
         base.action = "unchanged";
         return record(base);
       }
-      if (componentName === "Opacity" && srcProp.displayName === "Blend Mode") {
+      if (__intrinsicComponentName(comp) === "Opacity" && __videoIntrinsicPropertyMatches(srcProp, "Blend Mode")) {
         base.reason = "Source and target Blend Mode differ, and legacy CEP cross-clip enum writes can corrupt Blend Mode (issue #243); no write was attempted. Use set_blend_mode, then confirm with get_effect_properties.";
         return skip(base);
       }
@@ -402,7 +402,7 @@ function buildPasteClipAttributesScript(args: PasteClipAttributesArgs): string {
       var tgtComp = findNth(tgt, matchName, occurrence);
       var componentEntry = { component: componentName, matchName: matchName, occurrence: occurrence, action: "matched_existing", status: "ok" };
       if (!tgtComp) {
-        if (isIntrinsic(componentName)) {
+        if (isIntrinsic(comp)) {
           componentEntry.action = "none";
           componentEntry.status = "not_copied";
           componentEntry.reason = "Intrinsic component is not present on the target clip and cannot be added.";
@@ -467,7 +467,7 @@ function buildPasteClipAttributesScript(args: PasteClipAttributesArgs): string {
           skip(base);
         } else if (srcColor) copyColor(srcColor, tgtProp, base);
         else if (readTimeVarying(srcProp)) copyKeyframed(componentName, srcProp, tgtProp, base);
-        else copyStatic(componentName, srcProp, tgtProp, base);
+        else copyStatic(comp, srcProp, tgtProp, base);
       }
     }
 
@@ -543,10 +543,11 @@ export function getClipboardTools(bridgeOptions: BridgeOptions) {
           var names = [], seen = {};
           for (var i = 0; i < srcResult.clip.components.numItems; i++) {
             var name = srcResult.clip.components[i].displayName;
-            if (effectFilter && name !== effectFilter) continue;
+            var builtInName = __intrinsicComponentName(srcResult.clip.components[i]);
+            if (effectFilter && name !== effectFilter && builtInName !== effectFilter) continue;
             if (!effectFilter) {
               var skip = false;
-              for (var k = 0; k < intrinsic.length; k++) if (name === intrinsic[k]) { skip = true; break; }
+              for (var k = 0; k < intrinsic.length; k++) if (builtInName === intrinsic[k]) { skip = true; break; }
               for (var im = 0; im < intrinsicMatches.length; im++) if (srcResult.clip.components[i].matchName === intrinsicMatches[im]) skip = true;
               if (skip) continue;
             }
@@ -756,7 +757,7 @@ export function getClipboardTools(bridgeOptions: BridgeOptions) {
               skipped.push({ property: srcProp.displayName, reason: "No unambiguous matching property on the target effect; no write was attempted." });
               continue;
             }
-            if (srcProp.displayName === "Blend Mode") {
+            if (__videoIntrinsicPropertyMatches(srcProp, "Blend Mode")) {
               skipped.push({ property: srcProp.displayName, reason: "Legacy CEP enum writes can corrupt Blend Mode; no write was attempted." });
               continue;
             }

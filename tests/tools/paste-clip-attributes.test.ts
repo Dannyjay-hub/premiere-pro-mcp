@@ -222,6 +222,53 @@ describe("paste_clip_attributes", () => {
     expect(host.target.components[2].properties[1].getValue()).toBe(true);
   });
 
+  // Built-in component and parameter names from Premiere 26.5.2's dictionaries.
+  it.each([
+    ["German", "Deckkraft", "Überblendmodus"],
+    ["French", "Opacité", "Mode de fusion"],
+    ["Spanish", "Opacidad", "Modo de fusión"],
+    ["Japanese", "不透明度", "描画モード"],
+  ])("never writes a differing Blend Mode on a %s host (#243)", async (_language, opacityName, blendName) => {
+    const build = () => makeHost(() => ({
+      source: makeClip("src", "Source", 0, 0, [makeComponent(opacityName, "AE.ADBE Opacity", [makeProp(opacityName, 50), makeProp(blendName, 4)])]),
+      target: makeClip("tgt", "Target", 0, 10, [makeComponent(opacityName, "AE.ADBE Opacity", [makeProp(opacityName, 100), makeProp(blendName, 18)])]),
+    }));
+
+    const pasted = build();
+    const { result } = await run(pasted, { source_node_id: "src", target_node_id: "tgt" });
+    expect(pasted.target.components[0].properties[1].setValue).not.toHaveBeenCalled();
+    expect(pasted.target.components[0].properties[0].getValue()).toBe(50);
+    expect(result.data.notCopied).toEqual([expect.objectContaining({ property: blendName, reason: expect.stringContaining("issue #243") })]);
+
+    const copied = build();
+    mockedSendCommand.mockImplementationOnce(async (script: string) => JSON.parse(runInContext(getHelpersSource() + "\n" + script, copied.context) as string) as never);
+    await getClipboardTools(bridgeOptions).copy_effect_values.handler({ source_node_id: "src", target_node_id: "tgt", effect_name: opacityName });
+    expect(copied.target.components[0].properties[1].setValue).not.toHaveBeenCalled();
+    expect(copied.target.components[0].properties[0].getValue()).toBe(50);
+  });
+
+  it("keeps the target's volume when copying effects on a German host", async () => {
+    const audio = (level: number, exposure: number) => [
+      makeComponent("Lautstärke", "Internal Volume Stereo", [makeProp("Pegel", level)]),
+      makeComponent("Lautstärke pro Kanal", "Internal Channel Volume Stereo", [makeProp("Links", level), makeProp("Rechts", level)]),
+      makeComponent("Hochpass", "Internal Highpass", [makeProp("Cutoff", exposure)]),
+    ];
+    const host = makeHost(() => ({ source: makeClip("src", "Source", 0, 0, audio(0.9, 0.4)), target: makeClip("tgt", "Target", 0, 10, audio(0.1, 0.2)) }));
+    const { result } = await runCopyEffects(host, { source_node_id: "src", target_node_id: "tgt" });
+    expect(result.data).toMatchObject({ verified: true, copied: ["Hochpass"] });
+    expect(host.target.components.map((component) => component.properties[0].getValue())).toEqual([0.1, 0.1, 0.4]);
+  });
+
+  it("accepts English built-in names in components on a German host", async () => {
+    const host = makeHost(() => ({
+      source: makeClip("src", "Source", 0, 0, [makeComponent("Deckkraft", "AE.ADBE Opacity", [makeProp("Deckkraft", 50)]), makeComponent("Bewegung", "AE.ADBE Motion", [makeProp("Drehung", 9)])]),
+      target: makeClip("tgt", "Target", 0, 10, [makeComponent("Deckkraft", "AE.ADBE Opacity", [makeProp("Deckkraft", 100)]), makeComponent("Bewegung", "AE.ADBE Motion", [makeProp("Drehung", 0)])]),
+    }));
+    const { result } = await run(host, { source_node_id: "src", target_node_id: "tgt", components: ["Motion"] });
+    expect(result.data.status).toBe("verified");
+    expect(host.target.components.map((component) => component.properties[0].getValue())).toEqual([100, 9]);
+  });
+
   it("reports a partial paste instead of success when values are refused, opaque, or fail readback", async () => {
     const host = makeHost(() => {
       const source = makeClip("src", "Source", 0, 0, [

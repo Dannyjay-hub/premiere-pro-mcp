@@ -167,6 +167,8 @@ function buildReadScript(args: ComputeMaskFitArgs, maskEffect: string): string {
       if (comp.displayName === "Motion" || comp.matchName === "AE.ADBE Motion") {
         out.motion.found = true;
         out.motion.properties = __mfProps(comp);
+        // The fit below looks these up by their English names.
+        for (var mp = 0; mp < out.motion.properties.length; mp++) out.motion.properties[mp].name = __mfClean(__videoIntrinsicName(comp.properties[mp].displayName));
         break;
       }
     }

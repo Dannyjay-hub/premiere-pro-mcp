@@ -12,14 +12,14 @@ const TPS = 254016000000;
 const folders: string[] = [];
 afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }); });
 
-interface HostClip { speed?: number; reversed?: boolean; scale?: number; extraEffect?: string; mediaPath?: string; trackType?: string; width?: number }
+interface HostClip { speed?: number; reversed?: boolean; scale?: number; extraEffect?: string; mediaPath?: string; trackType?: string; width?: number; opacity?: number; rename?: Record<string, string> }
 
 /** A Premiere host fake that executes the generated clip-read script for real. */
 function premiereHost(clipOptions: HostClip = {}) {
   const mediaPath = clipOptions.mediaPath ?? "/media/interview.mp4";
-  const prop = (displayName: string, value: unknown) => ({ displayName, isTimeVarying: () => false, getValue: () => value });
+  const prop = (name: string, value: unknown) => ({ displayName: clipOptions.rename?.[name] ?? name, isTimeVarying: () => false, getValue: () => value });
   const components = [
-    { matchName: "AE.ADBE Opacity", displayName: "Opacity", properties: { numItems: 1, 0: prop("Opacity", 100) } },
+    { matchName: "AE.ADBE Opacity", displayName: "Opacity", properties: { numItems: 1, 0: prop("Opacity", clipOptions.opacity ?? 100) } },
     { matchName: "AE.ADBE Motion", displayName: "Motion", properties: { numItems: 3, 0: prop("Position", [0.5, 0.5]), 1: prop("Scale", clipOptions.scale ?? 100), 2: prop("Rotation", 0) } },
     ...(clipOptions.extraEffect ? [{ matchName: "AE.ADBE Lumetri", displayName: clipOptions.extraEffect, properties: { numItems: 0 } }] : []),
   ];
@@ -30,6 +30,8 @@ function premiereHost(clipOptions: HostClip = {}) {
     components: Object.assign({ numItems: components.length }, components),
   };
   const seq = { sequenceID: "seq-1", get frameSizeHorizontal() { return clipOptions.width ?? 1920; }, frameSizeVertical: 1080, getSettings: () => ({ videoPixelAspectRatio: "1:1", videoFrameRate: { ticks: String(TPS / 25) } }) };
+  const helpers: Record<string, unknown> = {};
+  vm.runInNewContext(getHelpersSource(), helpers);
   function File(this: { fsName: string; exists: boolean }, name: string) { this.fsName = name; this.exists = true; }
   return async (script: string) => {
     parse(`${getHelpersSource()}\n${script}`, { ecmaVersion: 3, allowReserved: "never" });
@@ -37,6 +39,8 @@ function premiereHost(clipOptions: HostClip = {}) {
       __result: (data: unknown) => JSON.stringify({ success: true, data }),
       __error: (error: string, data?: unknown) => JSON.stringify({ success: false, error, data }),
       app: { project: { path: "/projects/edit.prproj", documentID: "doc-1", activeSequence: seq } },
+      __videoIntrinsicName: helpers.__videoIntrinsicName,
+      __videoIntrinsicPropertyMatches: helpers.__videoIntrinsicPropertyMatches,
       __findClip: () => ({ clip, trackType: clipOptions.trackType ?? "video", trackIndex: 0 }),
       File,
     })));
@@ -120,6 +124,12 @@ describe("send a timeline clip to After Effects", () => {
     const { data } = await f.preview();
     expect(data.plan.effectsNotCarried).toEqual(["Motion", "Lumetri Color"]);
     expect(data.warnings[0]).toContain("Motion, Lumetri Color");
+  });
+
+  it("lists changed Motion and Opacity on a German Premiere", async () => {
+    const f = fixture({ scale: 120, opacity: 50, rename: { Opacity: "Deckkraft", Scale: "Skalieren", Rotation: "Drehung" } });
+    const { data } = await f.preview();
+    expect(data.plan.effectsNotCarried).toEqual(["Opacity", "Motion"]);
   });
 
   it("stops before replacing when the linked comp carries audio", async () => {

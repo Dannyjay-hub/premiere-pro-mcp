@@ -6,9 +6,11 @@ import { createHash } from "node:crypto";
 import { expectedProjectPath, expectedHostTarget } from "./project-guard.js";
 import { undoTrackingEnabled } from "./undo-tracking.js";
 import { HOST_PATH_HELPERS } from "./host-paths.js";
+import { VIDEO_INTRINSIC_HELPER } from "./video-intrinsic-names.js";
 
 const HELPERS = `
 ${HOST_PATH_HELPERS}
+${VIDEO_INTRINSIC_HELPER}
 // === MCP Bridge Helpers (auto-prepended) ===
 
 // ExtendScript (ES3) has no native JSON object. Tool scripts use __jsonStringify
@@ -717,28 +719,23 @@ function __readColorValue(prop) {
   return out;
 }
 // Built-in Motion/Opacity components have stable match names, but their
-// property display names are localized. These es-ES labels were measured on
-// Premiere 26.5.2 (#722); unknown labels fail closed rather than guessing an
-// ordinal or a property match name that the CEP API has not confirmed.
+// property display names are localized (#722). Unknown labels fail closed
+// rather than guessing an ordinal or a property match name that the CEP API has
+// not confirmed.
 function __videoIntrinsicPropertyMatches(property, wanted) {
-  if (!property) return false;
-  var actual = String(property.displayName);
-  if (actual === wanted) return true;
-  var spanish = {
-    "Opacity": "Opacidad",
-    "Position": "Posición",
-    "Scale": "Escala",
-    "Scale Height": "Altura de escala",
-    "Scale Width": "Anchura de escala",
-    "Uniform Scale": "Escala uniforme",
-    "Rotation": "Rotación"
-  };
-  return actual === spanish[wanted];
+  return !!property && __videoIntrinsicName(property.displayName) === wanted;
 }
 function __propertyNameMatches(actual, wanted, component) {
   actual = String(actual);
   wanted = String(wanted);
   if (actual === wanted) return true;
+  // Only the built-ins are translated: an effect may own a parameter whose
+  // local name means something else there.
+  if (component && (component.matchName === "AE.ADBE Motion" || component.matchName === "AE.ADBE Opacity")) {
+    actual = __videoIntrinsicName(actual);
+    wanted = __videoIntrinsicName(wanted);
+    if (actual === wanted) return true;
+  }
   var aliased = (wanted === "Scale" && actual === "Scale Height") || (wanted === "Scale Height" && actual === "Scale");
   return aliased && __isUniformScale(component);
 }

@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- The built-in Motion and Opacity controls are recognized in every language Premiere ships, not only English and Spanish. On other hosts `paste_clip_attributes` and `copy_effect_values` wrote the Opacity Blend Mode they are meant to leave alone (#243), `copy_effects_between_clips` overwrote the target clip's volume, `preview_send_clip_to_after_effects` did not list changed Motion or Opacity as lost, and the position, scale, rotation, opacity and anchor point setters refused. The names come from the dictionaries in Premiere 26.5.2. `set_blend_mode` still works on English hosts only.
+
 ## [1.33.0] - 2026-12-06
 
 ### Added
