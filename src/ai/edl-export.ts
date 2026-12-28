@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { secondsToTicks, ticks, ticksToFrame, type RationalRate } from "./exact-time.js";
 import { parseCmx3600Edl, validateCmx3600Edl, type CmxFrameRate, type CmxValidation } from "../tools/interchange-analysis.js";
 
 /**
@@ -29,6 +30,7 @@ export type EdlTrackType = (typeof EDL_TRACK_TYPES)[number];
 
 const EPSILON = 1e-6;
 const RATE_TOLERANCE = 0.02;
+const MAX_SAFE_SECONDS = 1e12;
 
 export type EdlSnapshotClip = {
   nodeId?: unknown;
@@ -37,6 +39,12 @@ export type EdlSnapshotClip = {
   endSeconds?: unknown;
   inPointSeconds?: unknown;
   outPointSeconds?: unknown;
+  /** Exact host ticks as decimal strings; used instead of the seconds when present. */
+  startTicks?: unknown;
+  endTicks?: unknown;
+  inPointTicks?: unknown;
+  outPointTicks?: unknown;
+  mediaStartTicks?: unknown;
   enabled?: unknown;
   speed?: unknown;
   projectItemName?: unknown;
@@ -51,6 +59,7 @@ export type EdlSnapshot = {
   id?: unknown;
   frameRate?: unknown;
   zeroPointSeconds?: unknown;
+  zeroPointTicks?: unknown;
   dropFrame?: unknown;
   tracks?: unknown;
 };
@@ -119,6 +128,11 @@ type Clip = {
   inPoint: number;
   outPoint: number;
   mediaStart: number;
+  startTicks: bigint | null;
+  endTicks: bigint | null;
+  inPointTicks: bigint | null;
+  outPointTicks: bigint | null;
+  mediaStartTicks: bigint | null;
   enabled: boolean;
   speed: number;
 };
@@ -192,8 +206,39 @@ export function framesToTimecode(frameCount: number, rate: CmxFrameRate, dropFra
   return `${pad(hh)}:${pad(mm)}:${pad(ss)}${dropFrame ? ";" : ":"}${pad(ff)}`;
 }
 
-function secondsToFrames(seconds: number, rate: CmxFrameRate): number {
-  return Math.round(seconds * rate);
+const FRACTIONAL_COUNT_RATES: ReadonlyArray<{ fps: number; count: RationalRate }> = [
+  { fps: 23.976, count: { numerator: 24000, denominator: 1001 } },
+  { fps: 29.97, count: { numerator: 30000, denominator: 1001 } },
+  { fps: 47.952, count: { numerator: 48000, denominator: 1001 } },
+  { fps: 59.94, count: { numerator: 60000, denominator: 1001 } },
+];
+
+/**
+ * The true rate to count frames at when the sequence runs at N/1001, or null to
+ * count at the label rate. An explicit frame_rate that only labels the
+ * sequence's own frames (24 on 23.976, 30 or 29.97 on 29.97) keeps the true
+ * count; one that asks for a different rate converts at that rate.
+ */
+function resolveFractionalCountRate(actualFps: number, rate: CmxFrameRate, override?: unknown): RationalRate | null {
+  const match = FRACTIONAL_COUNT_RATES.find((entry) => Math.abs(actualFps - entry.fps) < RATE_TOLERANCE);
+  if (!match) return null;
+  if (override !== undefined && Math.round(rate) !== Math.round(match.fps) && rate !== resolveTimecodeRate(actualFps).rate) return null;
+  return match.count;
+}
+
+/** Exact ticks from the host, or null when the snapshot only carries seconds. */
+function hostTicks(value: unknown): bigint | null {
+  return typeof value === "string" && /^-?(0|[1-9][0-9]{0,20})$/.test(value) && value !== "-0" ? BigInt(value) : null;
+}
+
+function secondsToBigIntTicks(seconds: number): bigint {
+  if (Math.abs(seconds) < 1e-12) return 0n;
+  if (Math.abs(seconds) > MAX_SAFE_SECONDS) fail("Timestamp exceeds safe frame range");
+  return ticks(secondsToTicks(seconds.toFixed(18), "nearest"));
+}
+
+function ticksToFrameIndex(tickValue: bigint, countRate: RationalRate): number {
+  return Number(ticks(ticksToFrame(tickValue.toString(), countRate, "nearest"), "frame"));
 }
 
 function sanitizeReel(value: string): string {
@@ -221,7 +266,15 @@ function parseClips(track: Record<string, unknown>, label: string): Clip[] {
     const rawName = typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : typeof entry.projectItemName === "string" && entry.projectItemName.trim() ? entry.projectItemName.trim() : `CLIP ${index + 1}`;
     const tapeName = typeof entry.tapeName === "string" && entry.tapeName.trim() ? entry.tapeName.trim() : null;
     const nodeId = typeof entry.nodeId === "string" ? entry.nodeId : typeof entry.id === "string" ? entry.id : null;
-    return { nodeId, name: rawName.slice(0, 255), tapeName, start, end, inPoint, outPoint, mediaStart, enabled, speed };
+    return {
+      nodeId, name: rawName.slice(0, 255), tapeName, start, end, inPoint, outPoint, mediaStart,
+      startTicks: hostTicks(entry.startTicks),
+      endTicks: hostTicks(entry.endTicks),
+      inPointTicks: hostTicks(entry.inPointTicks),
+      outPointTicks: hostTicks(entry.outPointTicks),
+      mediaStartTicks: hostTicks(entry.mediaStartTicks),
+      enabled, speed,
+    };
   }).sort((left, right) => left.start - right.start);
 }
 
@@ -249,6 +302,7 @@ export function buildCmx3600Edl(snapshotInput: unknown, options: EdlExportOption
   const actualFps = finite(snapshot.frameRate ?? snapshot.frame_rate, "snapshot.frameRate", 30);
   if (actualFps <= 0 || actualFps > 240) fail("snapshot.frameRate must be between 0 and 240");
   const { rate, note } = resolveTimecodeRate(actualFps, options.frame_rate);
+  const countRate = resolveFractionalCountRate(actualFps, rate, options.frame_rate);
   const dropDefault = snapshot.dropFrame === true && (rate === 29.97 || rate === 59.94);
   const dropFrame = optionalBoolean(options.drop_frame, "drop_frame", dropDefault);
   if (dropFrame && rate !== 29.97 && rate !== 59.94) fail("drop_frame is only valid at 29.97 or 59.94 fps");
@@ -302,6 +356,8 @@ export function buildCmx3600Edl(snapshotInput: unknown, options: EdlExportOption
 
   const events: EdlEvent[] = [];
   const lines: string[] = [`TITLE: ${title}`, `FCM: ${dropFrame ? "DROP FRAME" : "NON-DROP FRAME"}`, ""];
+  const zeroPointTicks = options.record_start_seconds === undefined ? hostTicks(snapshot.zeroPointTicks) : null;
+  const recordStartTicks = countRate === null ? 0n : zeroPointTicks ?? secondsToBigIntTicks(recordStart);
   let skippedDisabled = 0;
   let retimed = 0;
   let previousRecordOut: number | null = null;
@@ -320,11 +376,28 @@ export function buildCmx3600Edl(snapshotInput: unknown, options: EdlExportOption
     const speedFactor = Math.abs(clip.speed) > EPSILON ? Math.abs(clip.speed) / 100 : 1;
     // For an untouched clip the source span equals the record span; a retimed
     // clip keeps the host's own out point and gets an M2 motion-memory line.
-    const sourceOutSeconds = Math.abs(clip.speed - 100) <= EPSILON ? sourceInSeconds + (clip.end - clip.start) : clip.mediaStart + clip.outPoint;
-    const recordIn = secondsToFrames(recordInSeconds, rate);
-    const recordOut = secondsToFrames(recordOutSeconds, rate);
-    const sourceIn = secondsToFrames(sourceInSeconds, rate);
-    let sourceOut = secondsToFrames(sourceOutSeconds, rate);
+    const isUntouchedSpeed = Math.abs(clip.speed - 100) <= EPSILON;
+    const sourceOutSeconds = isUntouchedSpeed ? sourceInSeconds + (clip.end - clip.start) : clip.mediaStart + clip.outPoint;
+    let recordIn: number;
+    let recordOut: number;
+    let sourceIn: number;
+    let sourceOut: number;
+    if (countRate === null) {
+      recordIn = Math.round(recordInSeconds * rate);
+      recordOut = Math.round(recordOutSeconds * rate);
+      sourceIn = Math.round(sourceInSeconds * rate);
+      sourceOut = Math.round(sourceOutSeconds * rate);
+    } else {
+      const startTicks = clip.startTicks ?? secondsToBigIntTicks(clip.start);
+      const endTicks = clip.endTicks ?? secondsToBigIntTicks(clip.end);
+      const mediaStartTicks = clip.mediaStartTicks ?? secondsToBigIntTicks(clip.mediaStart);
+      const sourceInTicks = mediaStartTicks + (clip.inPointTicks ?? secondsToBigIntTicks(clip.inPoint));
+      const sourceOutTicks = isUntouchedSpeed ? sourceInTicks + (endTicks - startTicks) : mediaStartTicks + (clip.outPointTicks ?? secondsToBigIntTicks(clip.outPoint));
+      recordIn = ticksToFrameIndex(recordStartTicks + startTicks, countRate);
+      recordOut = ticksToFrameIndex(recordStartTicks + endTicks, countRate);
+      sourceIn = ticksToFrameIndex(sourceInTicks, countRate);
+      sourceOut = ticksToFrameIndex(sourceOutTicks, countRate);
+    }
     if (recordOut <= recordIn) fail(`Clip '${clip.name}' collapses to zero frames at ${rate} fps`);
     if (sourceOut <= sourceIn) sourceOut = sourceIn + (recordOut - recordIn);
     if (previousRecordOut !== null && recordIn < previousRecordOut) {
