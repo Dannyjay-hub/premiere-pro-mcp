@@ -39,6 +39,12 @@ export type EdlSnapshotClip = {
   endSeconds?: unknown;
   inPointSeconds?: unknown;
   outPointSeconds?: unknown;
+  /** Exact host ticks as decimal strings; used instead of the seconds when present. */
+  startTicks?: unknown;
+  endTicks?: unknown;
+  inPointTicks?: unknown;
+  outPointTicks?: unknown;
+  mediaStartTicks?: unknown;
   enabled?: unknown;
   speed?: unknown;
   projectItemName?: unknown;
@@ -53,6 +59,7 @@ export type EdlSnapshot = {
   id?: unknown;
   frameRate?: unknown;
   zeroPointSeconds?: unknown;
+  zeroPointTicks?: unknown;
   dropFrame?: unknown;
   tracks?: unknown;
 };
@@ -121,6 +128,11 @@ type Clip = {
   inPoint: number;
   outPoint: number;
   mediaStart: number;
+  startTicks: bigint | null;
+  endTicks: bigint | null;
+  inPointTicks: bigint | null;
+  outPointTicks: bigint | null;
+  mediaStartTicks: bigint | null;
   enabled: boolean;
   speed: number;
 };
@@ -194,12 +206,29 @@ export function framesToTimecode(frameCount: number, rate: CmxFrameRate, dropFra
   return `${pad(hh)}:${pad(mm)}:${pad(ss)}${dropFrame ? ";" : ":"}${pad(ff)}`;
 }
 
+const FRACTIONAL_COUNT_RATES: ReadonlyArray<{ fps: number; count: RationalRate }> = [
+  { fps: 23.976, count: { numerator: 24000, denominator: 1001 } },
+  { fps: 29.97, count: { numerator: 30000, denominator: 1001 } },
+  { fps: 47.952, count: { numerator: 48000, denominator: 1001 } },
+  { fps: 59.94, count: { numerator: 60000, denominator: 1001 } },
+];
+
+/**
+ * The true rate to count frames at when the sequence runs at N/1001, or null to
+ * count at the label rate. An explicit frame_rate that only labels the
+ * sequence's own frames (24 on 23.976, 30 or 29.97 on 29.97) keeps the true
+ * count; one that asks for a different rate converts at that rate.
+ */
 function resolveFractionalCountRate(actualFps: number, rate: CmxFrameRate, override?: unknown): RationalRate | null {
-  if (override !== undefined) return null;
-  if (rate === 29.97) return { numerator: 30000, denominator: 1001 };
-  if (rate === 59.94) return { numerator: 60000, denominator: 1001 };
-  if (Math.abs(rate - actualFps) <= RATE_TOLERANCE) return null;
-  return Math.abs(actualFps - 23.976) <= RATE_TOLERANCE ? { numerator: 24000, denominator: 1001 } : { numerator: 48000, denominator: 1001 };
+  const match = FRACTIONAL_COUNT_RATES.find((entry) => Math.abs(actualFps - entry.fps) < RATE_TOLERANCE);
+  if (!match) return null;
+  if (override !== undefined && Math.round(rate) !== Math.round(match.fps) && rate !== resolveTimecodeRate(actualFps).rate) return null;
+  return match.count;
+}
+
+/** Exact ticks from the host, or null when the snapshot only carries seconds. */
+function hostTicks(value: unknown): bigint | null {
+  return typeof value === "string" && /^-?(0|[1-9][0-9]{0,20})$/.test(value) && value !== "-0" ? BigInt(value) : null;
 }
 
 function secondsToBigIntTicks(seconds: number): bigint {
@@ -237,7 +266,15 @@ function parseClips(track: Record<string, unknown>, label: string): Clip[] {
     const rawName = typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : typeof entry.projectItemName === "string" && entry.projectItemName.trim() ? entry.projectItemName.trim() : `CLIP ${index + 1}`;
     const tapeName = typeof entry.tapeName === "string" && entry.tapeName.trim() ? entry.tapeName.trim() : null;
     const nodeId = typeof entry.nodeId === "string" ? entry.nodeId : typeof entry.id === "string" ? entry.id : null;
-    return { nodeId, name: rawName.slice(0, 255), tapeName, start, end, inPoint, outPoint, mediaStart, enabled, speed };
+    return {
+      nodeId, name: rawName.slice(0, 255), tapeName, start, end, inPoint, outPoint, mediaStart,
+      startTicks: hostTicks(entry.startTicks),
+      endTicks: hostTicks(entry.endTicks),
+      inPointTicks: hostTicks(entry.inPointTicks),
+      outPointTicks: hostTicks(entry.outPointTicks),
+      mediaStartTicks: hostTicks(entry.mediaStartTicks),
+      enabled, speed,
+    };
   }).sort((left, right) => left.start - right.start);
 }
 
@@ -319,7 +356,8 @@ export function buildCmx3600Edl(snapshotInput: unknown, options: EdlExportOption
 
   const events: EdlEvent[] = [];
   const lines: string[] = [`TITLE: ${title}`, `FCM: ${dropFrame ? "DROP FRAME" : "NON-DROP FRAME"}`, ""];
-  const recordStartTicks = countRate === null ? 0n : secondsToBigIntTicks(recordStart);
+  const zeroPointTicks = options.record_start_seconds === undefined ? hostTicks(snapshot.zeroPointTicks) : null;
+  const recordStartTicks = countRate === null ? 0n : zeroPointTicks ?? secondsToBigIntTicks(recordStart);
   let skippedDisabled = 0;
   let retimed = 0;
   let previousRecordOut: number | null = null;
@@ -350,11 +388,11 @@ export function buildCmx3600Edl(snapshotInput: unknown, options: EdlExportOption
       sourceIn = Math.round(sourceInSeconds * rate);
       sourceOut = Math.round(sourceOutSeconds * rate);
     } else {
-      const startTicks = secondsToBigIntTicks(clip.start);
-      const endTicks = secondsToBigIntTicks(clip.end);
-      const mediaStartTicks = secondsToBigIntTicks(clip.mediaStart);
-      const sourceInTicks = mediaStartTicks + secondsToBigIntTicks(clip.inPoint);
-      const sourceOutTicks = isUntouchedSpeed ? sourceInTicks + (endTicks - startTicks) : mediaStartTicks + secondsToBigIntTicks(clip.outPoint);
+      const startTicks = clip.startTicks ?? secondsToBigIntTicks(clip.start);
+      const endTicks = clip.endTicks ?? secondsToBigIntTicks(clip.end);
+      const mediaStartTicks = clip.mediaStartTicks ?? secondsToBigIntTicks(clip.mediaStart);
+      const sourceInTicks = mediaStartTicks + (clip.inPointTicks ?? secondsToBigIntTicks(clip.inPoint));
+      const sourceOutTicks = isUntouchedSpeed ? sourceInTicks + (endTicks - startTicks) : mediaStartTicks + (clip.outPointTicks ?? secondsToBigIntTicks(clip.outPoint));
       recordIn = ticksToFrameIndex(recordStartTicks + startTicks, countRate);
       recordOut = ticksToFrameIndex(recordStartTicks + endTicks, countRate);
       sourceIn = ticksToFrameIndex(sourceInTicks, countRate);
