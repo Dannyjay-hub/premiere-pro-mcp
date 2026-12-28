@@ -98,7 +98,7 @@ describe("startup cleanup with another session running", () => {
     expect(remaining()).toEqual([`busy_${ID}.json`]);
   });
 
-  it("removes only bridge file shapes and keeps unrelated files (Codex review of #1051)", () => {
+  it("removes only bridge file shapes and keeps unrelated files (review of #1051)", () => {
     const legacy = "1700000000000_3";
     const removed = [
       `cmd_${ID}.headless.jsx`, `cmd_${ID}.headless.jsx.staged`, `cmd_${ID}.jsx.k3x9q2.claimed`,

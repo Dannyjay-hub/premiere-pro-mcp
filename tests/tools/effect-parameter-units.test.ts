@@ -28,7 +28,7 @@ it('validates value_unit before dispatch and keeps raw effect values backward co
 
 it('does not accept a raw-tolerance false positive when low display gain clamps to silence',async()=>{const h=host('audioVolume','Volume','Level',Math.pow(10,-15/20),'audio');h.controls.forceValue=0;expect(await h.set(-100)).toMatchObject({success:false,data:{value:0,display_value:null,requested_display_value:-100,readbackVerified:false,verified:false}});});
 
-// Codex review of #1050: the Position comparator multiplied unchecked coordinates, and the
+// review of #1050: the Position comparator multiplied unchecked coordinates, and the
 // conversion loop assigned the handler's own component index.
 function positionHelper(expression:string){
  const h=host('AE.ADBE Motion','Motion','Position',[.5,.5]);

@@ -1224,7 +1224,7 @@ describe("sendCommand", () => {
     });
 
     it.each([["removed", { gone: true }], ["half-written", { partial: true }]] as const)(
-      "keeps refusing when a stale heartbeat is %s during the recheck (Codex review of #1049)",
+      "keeps refusing when a stale heartbeat is %s during the recheck (review of #1049)",
       async (_label, change) => {
         vi.setSystemTime(new Date(100_000));
         const state: { mtimeMs: number; responds: boolean; gone?: boolean; partial?: boolean } = { mtimeMs: 50_000, responds: true };

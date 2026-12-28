@@ -31,7 +31,7 @@ it.each(mediaEndCases)('%s places a range that ends exactly at the media end',as
 it('keeps host checks only when the media end cannot be probed',async()=>{const h=host();h.item.getMediaPath=()=>'/media/unreadable.mp4';const r:any=await getAdvancedTools({},{probeMediaDurationTicks:async()=>null}).overwrite_clip.handler({item_id:h.item.nodeId,source_in_seconds:42,source_out_seconds:44});expect(r.error).toBeUndefined();expect(r.data.sourceRange.placedSourceVerified).toBe(true);});
 it('does not probe media when no source range is requested',async()=>{const probe=vi.fn(async()=>T);sent.mockResolvedValue({success:false,error:'stop'} as any);await getAdvancedTools({},{probeMediaDurationTicks:probe}).overwrite_clip.handler({item_id:'x'});expect(probe).not.toHaveBeenCalled();});
 
-// Codex review of #1045: an incomplete inspection reply skipped the media-end check,
+// review of #1045: an incomplete inspection reply skipped the media-end check,
 // and the Source Monitor could switch items between that check and the placement.
 it.each([
   ['a failed reply', { success: false, error: 'host busy' }],
