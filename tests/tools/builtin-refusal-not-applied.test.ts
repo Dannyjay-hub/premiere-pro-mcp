@@ -29,8 +29,8 @@ describe("uncovered effect-removal preflight refusals", () => {
     expect(host.attempts).toBe(0);
   });
   it("covers the late match-name intrinsic refusal without duplicating the early display-name guard", async () => {
-    const host = effectRemovalHost({ names: [["Deckkraft", "AE.ADBE Opacity"]] }); bridge(host);
-    expect(await tools.remove_effect_by_name.handler({ node_id: host.clip.nodeId, effect_name: "Deckkraft" })).toMatchObject({ success: false, data: { mutationOutcome: "not_applied" } });
+    const host = effectRemovalHost({ names: [["Unbekannt", "AE.ADBE Opacity"]] }); bridge(host);
+    expect(await tools.remove_effect_by_name.handler({ node_id: host.clip.nodeId, effect_name: "Unbekannt" })).toMatchObject({ success: false, data: { mutationOutcome: "not_applied" } });
     expect(host.attempts).toBe(0);
   });
   it.each([-1, 0.5, NaN, Infinity, '0; throw "bad"'])("rejects invalid index %s before the bridge", async effect_index => {
@@ -50,7 +50,7 @@ describe("uncovered effect-removal preflight refusals", () => {
       expect(host.attempts).toBe(0);
     });
     it(name + " reports localization preflight as not applied", async () => {
-      const host = effectRemovalHost({ names: [["Deckkraft", "AE.ADBE Opacity"], ["Tint", "AE.ADBE Tint"]] }); bridge(host);
+      const host = effectRemovalHost({ names: [["Unbekannt", "AE.ADBE Opacity"], ["Tint", "AE.ADBE Tint"]] }); bridge(host);
       expect(await tools[name].handler({ node_id: host.clip.nodeId, effect_name: "Tint" })).toMatchObject({ success: false, data: { mutationOutcome: "not_applied" } });
       expect(host.attempts).toBe(0);
     });

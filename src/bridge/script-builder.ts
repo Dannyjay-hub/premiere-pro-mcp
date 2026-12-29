@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { expectedProjectPath, expectedHostTarget } from "./project-guard.js";
 import { undoTrackingEnabled } from "./undo-tracking.js";
 import { HOST_PATH_HELPERS } from "./host-paths.js";
+import { BUILT_IN_COMPONENTS_LITERAL, INTRINSIC_AUDIO_NAMES_LITERAL } from "./built-in-component-names.js";
 import { VIDEO_INTRINSIC_HELPER } from "./video-intrinsic-names.js";
 import { VOLUME_LEVEL_HELPER } from "./volume-level-names.js";
 
@@ -1580,17 +1581,12 @@ function __qeTransitionObject(kind, entry) {
 }
 
 // Components every clip carries (and a graphic's own layers). They are not
-// effects and are never removed. English names plus es-ES names measured live
-// on Premiere 26.5.2 (#674): video Opacidad / Movimiento / Movimiento del
-// vector / Texto, audio Volumen / Volumen del canal, and Balance / Equilibrio —
-// the touched-Balance built-in appears on a clip once Balance was applied (QE
-// or UI) with matchName "Internal Audio Balance" (seen on en-US macOS 25.2.3
-// and es-ES Windows 26.5.2); its localized display name must be classified or
-// it alone trips the localized-host refusal. The remaining es-ES entries are
-// the Spanish UI vocabulary for families not yet seen live on a component
-// (Time Remapping, Panner, Shape); adding a name to this table only ever
-// prevents a removal, so vocabulary entries are fail-safe.
-var __BUILT_IN_COMPONENTS = { "Opacity": true, "Motion": true, "Time Remapping": true, "Volume": true, "Channel Volume": true, "Panner": true, "Vector Motion": true, "Text": true, "Shape": true, "Opacidad": true, "Movimiento": true, "Movimiento del vector": true, "Volumen": true, "Volumen del canal": true, "Balance": true, "Equilibrio": true, "Tiempo de reconfiguración": true, "Paneo de balance": true, "Texto": true, "Forma": true };
+// effects and are never removed. The names cover every language Premiere
+// ships (see built-in-component-names.ts); es-ES was measured live on 26.5.2
+// (#674). The touched-Balance built-in appears on a clip once Balance was
+// applied (QE or UI) with matchName "Internal Audio Balance". A name in this
+// table only ever prevents a removal.
+var __BUILT_IN_COMPONENTS = ${BUILT_IN_COMPONENTS_LITERAL};
 // Match names do not change with the host language. Seen live on Premiere
 // 25.2.3 (#674): video "AE.ADBE Opacity", "AE.ADBE Motion"; graphics
 // "AE.ADBE Graphic Group" (Vector Motion), "AE.ADBE Text"; audio "Internal
@@ -1607,10 +1603,10 @@ function __componentMatchName(component) {
 }
 
 // Built-in by match name (any host language), by Premiere's "Internal ..."
-// audio intrinsics, by graphic/shape layer match names, or by English name.
+// audio intrinsics, by graphic/shape layer match names, or by display name.
 function __isBuiltInComponent(component) {
   var match = __componentMatchName(component);
-  if (__BUILT_IN_MATCH_NAMES[match] || /^Internal /.test(match) || /^AE\\.ADBE (Vector|Shape|Graphic)/.test(match)) return true;
+  if (__BUILT_IN_MATCH_NAMES[match] || /time ?remap/i.test(match) || /^Internal /.test(match) || /^AE\\.ADBE (Vector|Shape|Graphic)/.test(match)) return true;
   return !!__BUILT_IN_COMPONENTS[String(component.displayName)];
 }
 
@@ -1623,10 +1619,10 @@ function __isBuiltInComponent(component) {
 // Volume Stereo|5.1", "Internal Audio Balance". Panner's match name is not
 // confirmed, so "Internal (Audio) Panner", the audio* / AE.ADBE intrinsic
 // match names copy_effects_between_clips already skips, and the
-// English/Spanish display names also count; Balance and Pan take raw values
+// localized display names also count; Balance and Pan take raw values
 // (set_clip_pan writes -100..100), so misreading them as normalized effects
 // must be avoided.
-var __INTRINSIC_AUDIO_DISPLAY_NAMES = { "Volume": true, "Channel Volume": true, "Panner": true, "Balance": true, "Volumen": true, "Volumen del canal": true, "Equilibrio": true, "Paneo de balance": true };
+var __INTRINSIC_AUDIO_DISPLAY_NAMES = ${INTRINSIC_AUDIO_NAMES_LITERAL};
 var __INTRINSIC_AUDIO_MATCH_NAMES = { "audioVolume": true, "audioChannelVolume": true, "audioPanner": true, "AE.ADBE Volume": true, "AE.ADBE Channel Volume": true, "AE.ADBE Panner": true };
 function __isIntrinsicAudioComponent(component) {
   var match = __componentMatchName(component);
@@ -1651,9 +1647,9 @@ function __isConfirmedBuiltInMatchName(match) {
 }
 
 // A component can only be classified when it reports a match name or carries a
-// built-in's English name. On a localized host, the match names of Time
-// Remapping, Panner and shape layers are not confirmed, so an unknown match
-// name could be one of them: refuse rather than risk removing it (#674).
+// known built-in name. If a confirmed built-in shows a name missing from the
+// table, this host uses names we do not know, and an unknown component could
+// be Time Remapping or Panner: refuse rather than risk removing it (#674).
 function __componentClassificationProblem(clip, trackType) {
   var localized = null;
   for (var i = 0; i < clip.components.numItems; i++) {
@@ -1668,7 +1664,7 @@ function __componentClassificationProblem(clip, trackType) {
     if (confirmedBuiltIn && !__BUILT_IN_COMPONENTS[name]) localized = name;
   }
   if (localized !== null) {
-    return "This Premiere host shows built-in components under localized names (" + localized + "). The match names of Time Remapping and Panner are not confirmed yet, so an effect cannot be told apart from them reliably (#674).";
+    return "This Premiere host shows a built-in component under a name that is not known (" + localized + "). The match names of Time Remapping and Panner are not confirmed yet, so an effect cannot be told apart from them reliably (#674).";
   }
   return null;
 }

@@ -5,6 +5,7 @@ import { join, resolve, sep } from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { runInNewContext } from "node:vm";
 import { parse } from "acorn";
+import { BUILT_IN_COMPONENT_NAMES } from "../../src/bridge/built-in-component-names.js";
 import { escapeForExtendScript, getHelpersSource } from "../../src/bridge/script-builder.js";
 import { BridgeOptions } from "../../src/bridge/file-bridge.js";
 
@@ -739,19 +740,19 @@ describe("issue #129 — effect removal uses the targeted QE component remove an
   });
 
   // Match names seen live on Premiere 25.2.3 (#674); display names are localized.
-  it("refuses on a localized host until every built-in match name is confirmed (German)", async () => {
+  it("removes effects on a German host and keeps its built-ins", async () => {
     const german = { Deckkraft: "AE.ADBE Opacity", Bewegung: "AE.ADBE Motion", "Lumetri-Farbe": "AE.ADBE Lumetri" };
     const list = removalHost(["Deckkraft", "Bewegung", "Lumetri-Farbe"], { matchNames: german });
-    await expect(advanced.remove_all_effects.handler({ node_id: "clip1" })).resolves.toMatchObject({ success: false, error: expect.stringContaining("shows built-in components under localized names") });
-    expect(names(list)).toEqual(["Deckkraft", "Bewegung", "Lumetri-Farbe"]);
+    await expect(advanced.remove_all_effects.handler({ node_id: "clip1" })).resolves.toMatchObject({ success: true, data: { verified: true, removedEffects: ["Lumetri-Farbe"] } });
+    expect(names(list)).toEqual(["Deckkraft", "Bewegung"]);
   });
 
   it("never removes a localized built-in whose match name is not confirmed (Time Remapping)", async () => {
     const german = { Deckkraft: "AE.ADBE Opacity", Bewegung: "AE.ADBE Motion", Zeitverzerrung: "ADBE Time Remapping", "Lumetri-Farbe": "AE.ADBE Lumetri" };
     const list = removalHost(["Bewegung", "Deckkraft", "Zeitverzerrung", "Lumetri-Farbe"], { matchNames: german });
-    await expect(advanced.remove_all_effects.handler({ node_id: "clip1" })).resolves.toMatchObject({ success: false });
     await expect(clipboard.remove_effect_by_name.handler({ node_id: "clip1", effect_name: "Zeitverzerrung" })).resolves.toMatchObject({ success: false });
-    expect(names(list)).toEqual(["Bewegung", "Deckkraft", "Zeitverzerrung", "Lumetri-Farbe"]);
+    await expect(advanced.remove_all_effects.handler({ node_id: "clip1" })).resolves.toMatchObject({ success: true, data: { removedEffects: ["Lumetri-Farbe"] } });
+    expect(names(list)).toEqual(["Bewegung", "Deckkraft", "Zeitverzerrung"]);
   });
 
   it("refuses to remove a localized built-in picked by index", async () => {
@@ -774,10 +775,10 @@ describe("issue #129 — effect removal uses the targeted QE component remove an
     expect(names(list)).toEqual(["Volume", "Channel Volume"]);
   });
 
-  it("refuses on a localized audio host, since Panner's match name is not confirmed (French 5.1)", async () => {
+  it("refuses when an audio built-in shows a name that is not in Premiere's dictionaries", async () => {
     const french = { Volume: "Internal Volume 5.1", "Volume des canaux": "Internal Channel Volume 5.1", "Réduction du bruit": "AE.ADBE DeNoise" };
     const list = removalHost(["Volume", "Volume des canaux", "Réduction du bruit"], { trackType: "audio", matchNames: french });
-    await expect(advanced.remove_all_effects.handler({ node_id: "clip1" })).resolves.toMatchObject({ success: false, error: expect.stringContaining("localized names (Volume des canaux)") });
+    await expect(advanced.remove_all_effects.handler({ node_id: "clip1" })).resolves.toMatchObject({ success: false, error: expect.stringContaining("a name that is not known (Volume des canaux)") });
     expect(names(list)).toEqual(["Volume", "Volume des canaux", "Réduction du bruit"]);
   });
 
@@ -835,11 +836,32 @@ describe("issue #129 — effect removal uses the targeted QE component remove an
     expect(names(list)).toEqual(["Opacidad", "Movimiento", "Movimiento del vector", "Texto"]);
   });
 
-  it("still refuses on locales with no measured display names (Italian)", async () => {
-    const italian = { "Opacità": "AE.ADBE Opacity", Movimento: "AE.ADBE Motion", "Colore Lumetri": "AE.ADBE Lumetri" };
-    const list = removalHost(["Opacità", "Movimento", "Colore Lumetri"], { matchNames: italian });
-    await expect(advanced.remove_all_effects.handler({ node_id: "clip1" })).resolves.toMatchObject({ success: false, error: expect.stringContaining("localized names") });
-    expect(names(list)).toEqual(["Opacità", "Movimento", "Colore Lumetri"]);
+  // Time Remapping and Panner get match names we have never seen, so only the
+  // name table protects them.
+  describe.each(["es_ES", "de_DE", "fr_FR", "it_IT", "pt_BR", "ru_RU", "ja_JP", "ko_KR", "zh_CN"].map((language, column) => ({ language, column })))("on a $language host", ({ column }) => {
+    const local = (english: string) => [BUILT_IN_COMPONENT_NAMES[english][column]].flat();
+    const matches: Record<string, string> = { Motion: "AE.ADBE Motion", Opacity: "AE.ADBE Opacity", "Vector Motion": "AE.ADBE Graphic Group", Text: "AE.ADBE Text", Shape: "AE.ADBE Shape", "Time Remapping": "unseen-1", Volume: "Internal Volume Stereo", "Channel Volume": "Internal Channel Volume Stereo", Panner: "unseen-2", Balance: "Internal Audio Balance" };
+
+    it.each([
+      ["video", ["Motion", "Opacity", "Vector Motion", "Text", "Shape", "Time Remapping"]],
+      ["audio", ["Volume", "Channel Volume", "Panner", "Balance"]],
+    ] as const)("removes only the applied %s effect", async (trackType, english) => {
+      const builtIns = [...new Set(english.flatMap(local))];
+      const matchNames = Object.fromEntries([...english.flatMap((name) => local(name).map((shown) => [shown, matches[name]])), ["Applied", "some-effect"]]);
+      const list = removalHost([...builtIns, "Applied"], { trackType, matchNames });
+      for (const name of builtIns) {
+        await expect(clipboard.remove_effect_by_name.handler({ node_id: "clip1", effect_name: name })).resolves.toMatchObject({ success: false, error: expect.stringContaining("built-in") });
+      }
+      await expect(advanced.remove_all_effects.handler({ node_id: "clip1" })).resolves.toMatchObject({ success: true, data: { verified: true, removedEffects: ["Applied"] } });
+      expect(names(list)).toEqual(builtIns);
+    });
+  });
+
+  it("still refuses on a host whose built-in names are unknown", async () => {
+    const unknown = { Unbekannt: "AE.ADBE Opacity", Movimento: "AE.ADBE Motion", "Colore Lumetri": "AE.ADBE Lumetri" };
+    const list = removalHost(["Unbekannt", "Movimento", "Colore Lumetri"], { matchNames: unknown });
+    await expect(advanced.remove_all_effects.handler({ node_id: "clip1" })).resolves.toMatchObject({ success: false, error: expect.stringContaining("a name that is not known (Unbekannt)") });
+    expect(names(list)).toEqual(["Unbekannt", "Movimento", "Colore Lumetri"]);
   });
 
   it("keeps a graphic's own layers (Vector Motion, Text) by match name", async () => {
@@ -856,16 +878,16 @@ describe("issue #129 — effect removal uses the targeted QE component remove an
     expect(names(list)).toEqual(["Opacity", "Motion", "Vector Motion", "Shape", "Text", "Shape"]);
   });
 
-  it("treats a localized shape layer as proof of a localized host", async () => {
-    const list = removalHost(["Form", "Lumetri-Farbe"], { matchNames: { Form: "AE.ADBE Shape", "Lumetri-Farbe": "AE.ADBE Lumetri" } });
-    await expect(advanced.remove_all_effects.handler({ node_id: "clip1" })).resolves.toMatchObject({ success: false, error: expect.stringContaining("localized names (Form)") });
-    expect(names(list)).toEqual(["Form", "Lumetri-Farbe"]);
+  it("treats a shape layer with an unknown name as proof of an unknown host language", async () => {
+    const list = removalHost(["Figur", "Lumetri-Farbe"], { matchNames: { Figur: "AE.ADBE Shape", "Lumetri-Farbe": "AE.ADBE Lumetri" } });
+    await expect(advanced.remove_all_effects.handler({ node_id: "clip1" })).resolves.toMatchObject({ success: false, error: expect.stringContaining("a name that is not known (Figur)") });
+    expect(names(list)).toEqual(["Figur", "Lumetri-Farbe"]);
   });
 
-  it("refuses, removing nothing, when a component reports no match name and a non-English name", async () => {
-    const list = removalHost(["Deckkraft", "Lumetri-Farbe"], { matchNames: { Deckkraft: "", "Lumetri-Farbe": "AE.ADBE Lumetri" } });
+  it("refuses, removing nothing, when a component reports no match name and an unknown name", async () => {
+    const list = removalHost(["Unbekannt", "Lumetri-Farbe"], { matchNames: { Unbekannt: "", "Lumetri-Farbe": "AE.ADBE Lumetri" } });
     await expect(advanced.remove_all_effects.handler({ node_id: "clip1" })).resolves.toMatchObject({ success: false, error: expect.stringContaining("no match name") });
-    expect(names(list)).toEqual(["Deckkraft", "Lumetri-Farbe"]);
+    expect(names(list)).toEqual(["Unbekannt", "Lumetri-Farbe"]);
   });
 
   it("removes audio effects when the audio built-ins are recognized", async () => {
