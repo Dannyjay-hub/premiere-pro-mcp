@@ -1109,6 +1109,40 @@ describe("issue #562 — other Sequence.insertClip callers use the same helper",
     expect(rangesOf(seq.videoTracks[0])[0]).toEqual([0, 5]);
   });
 
+  it.each([
+    ["a time between frames", {}, 6.01],
+    ["no QE for a spanning clip", { qe: false }, 6],
+    ["no audio razor", { noAudioRazor: true }, 6],
+    ["unreadable track locks", { omitIsLocked: true }, 6],
+  ])("add_to_timeline reports %s as not applied, so later edits are not locked", async (_label, options, seconds) => {
+    const script = await runWithUndoTracking(true, () => scriptFor(getTimelineTools(bridgeOptions).add_to_timeline, { item_id: "src", start_seconds: seconds }));
+    const { sandbox, seq } = issue562Host(options);
+    const before = seq.videoTracks[0].clips.numItems;
+    const result = runScript(script.replace(/__secondsToTickDigits\(6(\.\d+)?\)/, `"${ticksOf(seconds)}"`), sandbox);
+    expect(result).toMatchObject({ success: false, data: { mutationOutcome: "not_applied", timelineChanged: false, refusedBeforeChange: true } });
+    expect(mutationReceipt(false, result.data, { dispatched: true }, "add_to_timeline").outcome).toBe("not_applied");
+    expect(seq.videoTracks[0].clips.numItems).toBe(before);
+  });
+
+  it("apply_spot_workflow_plan reports a refused first placement as not applied", async () => {
+    const spots = getSpotWorkflowTools(bridgeOptions, {
+      capabilities: { capabilities: new Set(["inspect", "edit"]), source: "explicit" },
+      auditSink: vi.fn(),
+      operationIdFactory: () => "spot-refused",
+    });
+    const preview = await spots.preview_motion_graphics_demo.handler({
+      sequence_id: "sequence-1", asset_item_ids: ["bad"], clip_duration_seconds: 5, transition_name: "none",
+    });
+    const script = await runWithUndoTracking(true, () => scriptFor(spots.apply_spot_workflow_plan, {
+      plan: preview.data.plan, confirmation_token: spotWorkflowConfirmationToken(preview.data.plan),
+    }));
+    const { sandbox } = issue562Host({ sequenceID: "sequence-1", emptyTargets: true });
+    const bad = { nodeId: "bad", name: "bad", getInPoint: () => ({ ticks: ticksOf(0) }), getOutPoint: () => ({ ticks: ticksOf(0) }) };
+    (sandbox.app as { project: { rootItem: unknown } }).project.rootItem = { children: { numItems: 1, 0: bad } };
+    const result = runScript(script, sandbox);
+    expect(result).toMatchObject({ success: false, data: { mutationOutcome: "not_applied", timelineChanged: false } });
+  });
+
   it("spot workflows report completed placements when a later source is invalid", async () => {
     const spots = getSpotWorkflowTools(bridgeOptions, {
       capabilities: { capabilities: new Set(["inspect", "edit"]), source: "explicit" },

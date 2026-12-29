@@ -3310,8 +3310,8 @@ function __relinkRazoredPieces(seq, cutTicks, groups) {
 }
 
 function __insertClipHonoringSyncLock(seq, item, timeTicks, videoTrackIndex, audioTrackIndex, scope) {
-  if (!seq) return { ok: false, error: "No active sequence" };
-  if (!item) return { ok: false, error: "No clip to insert" };
+  if (!seq) return { ok: false, refusedBeforeChange: true, error: "No active sequence" };
+  if (!item) return { ok: false, refusedBeforeChange: true, error: "No clip to insert" };
 
   function __moverItemId(clip) {
     try { return clip.projectItem && clip.projectItem.nodeId ? String(clip.projectItem.nodeId) : ""; } catch (e) { return ""; }
@@ -3324,32 +3324,32 @@ function __insertClipHonoringSyncLock(seq, item, timeTicks, videoTrackIndex, aud
   var vTrackIndex = parseInt(videoTrackIndex, 10);
   var aTrackIndex = parseInt(audioTrackIndex, 10);
   if (isNaN(vTrackIndex) || vTrackIndex < 0 || isNaN(aTrackIndex) || aTrackIndex < 0) {
-    return { ok: false, error: "video_track_index and audio_track_index must be non-negative integers" };
+    return { ok: false, refusedBeforeChange: true, error: "video_track_index and audio_track_index must be non-negative integers" };
   }
 
   var videoTrack = seq.videoTracks[vTrackIndex];
   var audioTrack = seq.audioTracks[aTrackIndex];
-  if (!videoTrack) return { ok: false, error: "Video track index " + vTrackIndex + " is out of range" };
-  if (!audioTrack) return { ok: false, error: "Audio track index " + aTrackIndex + " is out of range" };
+  if (!videoTrack) return { ok: false, refusedBeforeChange: true, error: "Video track index " + vTrackIndex + " is out of range" };
+  if (!audioTrack) return { ok: false, refusedBeforeChange: true, error: "Audio track index " + aTrackIndex + " is out of range" };
 
   var insertTicks = parseFloat(timeTicks);
   // Resolve the exact decimal tick string before any razor or insert so an
   // invalid or negative time is a refusal with no host writes.
   var insertDigits = isNaN(insertTicks) ? null : __tickDigits(timeTicks);
-  if (!insertDigits) return { ok: false, error: "Insert refused; nothing was changed. Insert time is not a valid non-negative tick value" };
+  if (!insertDigits) return { ok: false, refusedBeforeChange: true, error: "Insert refused; nothing was changed. Insert time is not a valid non-negative tick value" };
 
   if (!targetOnly) {
     var activeSeq = null;
     try { activeSeq = app.project.activeSequence; } catch (eAct) { activeSeq = null; }
     if (!activeSeq) {
-      return { ok: false, error: "Insert refused; nothing was changed. There is no active sequence, so QE cannot razor the same timeline. Activate the target sequence and retry, or pass scope 'target_tracks' to ripple only the named tracks (this will desync other tracks)." };
+      return { ok: false, refusedBeforeChange: true, error: "Insert refused; nothing was changed. There is no active sequence, so QE cannot razor the same timeline. Activate the target sequence and retry, or pass scope 'target_tracks' to ripple only the named tracks (this will desync other tracks)." };
     }
     var activeId = "";
     var seqId = "";
     try { activeId = String(activeSeq.sequenceID); } catch (eId1) {}
     try { seqId = String(seq.sequenceID); } catch (eId2) {}
     if (!seqId || activeId !== seqId) {
-      return { ok: false, error: "Insert refused; nothing was changed. The target sequence is not the active sequence, so QE would razor a different timeline. Activate it and retry, or pass scope 'target_tracks' to ripple only the named tracks (this will desync other tracks)." };
+      return { ok: false, refusedBeforeChange: true, error: "Insert refused; nothing was changed. The target sequence is not the active sequence, so QE would razor a different timeline. Activate it and retry, or pass scope 'target_tracks' to ripple only the named tracks (this will desync other tracks)." };
     }
   }
 
@@ -3366,7 +3366,7 @@ function __insertClipHonoringSyncLock(seq, item, timeTicks, videoTrackIndex, aud
     try { durationTicks = parseFloat(item.getOutPoint(4).ticks) - parseFloat(item.getInPoint(4).ticks); } catch (eDur4) {}
   }
   if (!(durationTicks > 0)) {
-    return { ok: false, error: "The source clip has no positive in/out duration, so an insert cannot be verified." };
+    return { ok: false, refusedBeforeChange: true, error: "The source clip has no positive in/out duration, so an insert cannot be verified." };
   }
 
   // insertClip only ripples a target track that actually receives part of the
@@ -3408,7 +3408,7 @@ function __insertClipHonoringSyncLock(seq, item, timeTicks, videoTrackIndex, aud
   }
   if ((videoReceives && !captureTargetTails(videoTrack, "video", vTrackIndex)) ||
       (audioReceives && !captureTargetTails(audioTrack, "audio", aTrackIndex))) {
-    return { ok: false, error: "Insert refused; nothing was changed. A target-track clip spans the insert point but its source identity is unreadable, so its split tail cannot be verified." };
+    return { ok: false, refusedBeforeChange: true, error: "Insert refused; nothing was changed. A target-track clip spans the insert point but its source identity is unreadable, so its split tail cannot be verified." };
   }
 
   // Premiere 26.5.2 can move a target straddler's tail to the sequence end
@@ -3424,7 +3424,7 @@ function __insertClipHonoringSyncLock(seq, item, timeTicks, videoTrackIndex, aud
     try { targetId = String(seq.sequenceID); } catch (eTargetId) {}
     try { activeTargetId = String(activeTarget.sequenceID); } catch (eActiveTargetId) {}
     if (!targetId || targetId !== activeTargetId) {
-      return { ok: false, error: "Insert refused; nothing was changed. A target clip spans the insert point, but QE can only razor the active sequence. Activate the target sequence first." };
+      return { ok: false, refusedBeforeChange: true, error: "Insert refused; nothing was changed. A target clip spans the insert point, but QE can only razor the active sequence. Activate the target sequence first." };
     }
   }
 
@@ -3440,15 +3440,15 @@ function __insertClipHonoringSyncLock(seq, item, timeTicks, videoTrackIndex, aud
       : " Pass scope 'target_tracks' to ripple only the named tracks (this will desync other tracks).";
     try {
       if (typeof app === "undefined" || typeof app.enableQE !== "function") {
-        return { ok: false, error: "QE is unavailable, so " + qeUnavailableReason + " and the insert was not attempted." + qeUnavailableAdvice };
+        return { ok: false, refusedBeforeChange: true, error: "QE is unavailable, so " + qeUnavailableReason + " and the insert was not attempted." + qeUnavailableAdvice };
       }
       app.enableQE();
     } catch (eQE) {
-      return { ok: false, error: "Premiere could not enable QE, so " + qeUnavailableReason + " and the insert was not attempted." + qeUnavailableAdvice };
+      return { ok: false, refusedBeforeChange: true, error: "Premiere could not enable QE, so " + qeUnavailableReason + " and the insert was not attempted." + qeUnavailableAdvice };
     }
     try { qeSeq = (typeof qe !== "undefined" && qe.project) ? qe.project.getActiveSequence() : null; } catch (eSeq) { qeSeq = null; }
     if (!qeSeq) {
-      return { ok: false, error: "No active sequence (QE); " + qeUnavailableReason + " and the insert was not attempted." + qeUnavailableAdvice };
+      return { ok: false, refusedBeforeChange: true, error: "No active sequence (QE); " + qeUnavailableReason + " and the insert was not attempted." + qeUnavailableAdvice };
     }
   }
 
@@ -3479,7 +3479,7 @@ function __insertClipHonoringSyncLock(seq, item, timeTicks, videoTrackIndex, aud
         if (qv && typeof qv.isSyncLocked === "function") slv = !!qv.isSyncLocked();
       } catch (e1) { slv = null; }
       if (slv === null) {
-        return { ok: false, error: "Insert refused; nothing was changed. Could not read isSyncLocked() on video track " + ti + ". Pass scope 'target_tracks' to ripple only the named tracks (this will desync other tracks)." };
+        return { ok: false, refusedBeforeChange: true, error: "Insert refused; nothing was changed. Could not read isSyncLocked() on video track " + ti + ". Pass scope 'target_tracks' to ripple only the named tracks (this will desync other tracks)." };
       }
       if (slv) addPart("video", ti, false);
     }
@@ -3491,7 +3491,7 @@ function __insertClipHonoringSyncLock(seq, item, timeTicks, videoTrackIndex, aud
         if (qa && typeof qa.isSyncLocked === "function") sla = !!qa.isSyncLocked();
       } catch (e2) { sla = null; }
       if (sla === null) {
-        return { ok: false, error: "Insert refused; nothing was changed. Could not read isSyncLocked() on audio track " + ti + ". Pass scope 'target_tracks' to ripple only the named tracks (this will desync other tracks)." };
+        return { ok: false, refusedBeforeChange: true, error: "Insert refused; nothing was changed. Could not read isSyncLocked() on audio track " + ti + ". Pass scope 'target_tracks' to ripple only the named tracks (this will desync other tracks)." };
       }
       if (sla) addPart("audio", ti, false);
     }
@@ -3511,7 +3511,7 @@ function __insertClipHonoringSyncLock(seq, item, timeTicks, videoTrackIndex, aud
       } catch (e3) { lk = null; }
     }
     if (!targetOnly && lk === null) {
-      return { ok: false, error: "Insert refused; nothing was changed. Could not read isLocked() on " + parts[pi].type + " track " + parts[pi].index + ". Pass scope 'target_tracks' to ripple only the named tracks (this will desync other tracks)." };
+      return { ok: false, refusedBeforeChange: true, error: "Insert refused; nothing was changed. Could not read isLocked() on " + parts[pi].type + " track " + parts[pi].index + ". Pass scope 'target_tracks' to ripple only the named tracks (this will desync other tracks)." };
     }
     if (lk) lockedList.push(parts[pi].type + " track " + parts[pi].index);
   }
@@ -3609,12 +3609,12 @@ function __insertClipHonoringSyncLock(seq, item, timeTicks, videoTrackIndex, aud
     // point and leave a partially changed timeline. Refuse before any cut.
     var frameBoundary = Math.round(insertTicks / frameTicks) * frameTicks;
     if (Math.abs(insertTicks - frameBoundary) > __TICK_MATCH_TOL) {
-      return { ok: false, error: "Insert refused; nothing was changed. The requested insertion time is not on a sequence frame boundary, so QE cannot razor the same point. Use a frame-aligned time." };
+      return { ok: false, refusedBeforeChange: true, error: "Insert refused; nothing was changed. The requested insertion time is not on a sequence frame boundary, so QE cannot razor the same point. Use a frame-aligned time." };
     }
     var razorAt = null;
     try { razorAt = __qeTimecodeForTicks(seq, insertTicks); } catch (eTc) {}
     if (!razorAt || !razorAt.timecode) {
-      return { ok: false, error: "Insert refused; nothing was changed. Could not format a QE razor timecode for the insert point." };
+      return { ok: false, refusedBeforeChange: true, error: "Insert refused; nothing was changed. Could not format a QE razor timecode for the insert point." };
     }
     // Resolve every QE razor route before changing any track. A missing audio
     // razor must not leave a video track cut with a "nothing changed" receipt.
@@ -3622,7 +3622,7 @@ function __insertClipHonoringSyncLock(seq, item, timeTicks, videoTrackIndex, aud
       var razorTrack = null;
       try { razorTrack = qeTrackFor(razorPlan[pi].type, razorPlan[pi].index); } catch (eProbe) {}
       if (!razorTrack || typeof razorTrack.razor !== "function") {
-        return { ok: false, error: "Insert refused; nothing was changed. " + razorPlan[pi].type + " track " + razorPlan[pi].index + " has a clip spanning the insert point and QE razor is unavailable. Razor it first in Premiere." };
+        return { ok: false, refusedBeforeChange: true, error: "Insert refused; nothing was changed. " + razorPlan[pi].type + " track " + razorPlan[pi].index + " has a clip spanning the insert point and QE razor is unavailable. Razor it first in Premiere." };
       }
     }
     var razoredTracks = {};
