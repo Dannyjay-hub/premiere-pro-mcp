@@ -1336,8 +1336,17 @@ ${sequenceRangeGuardScript(range)}
           );
           // Premiere documents a boolean; false means the render was rejected.
           // Some hosts throw instead; buildToolScript already maps that to __error.
-          if (exportResult === false) return __error("Premiere rejected the sequence export; nothing was written to " + outputPath + ".");
+          // An export never edits the timeline. When the host itself reports the
+          // failure (live 26.5.2: "Error: -1") and the output path is as it was,
+          // nothing happened, so later edits must not be locked as unknown.
           var written = new File(outputPath);
+          var hostRejected = exportResult === false || /^\\s*error/i.test(String(exportResult));
+          var outputUntouched = existedBefore
+            ? written.exists && written.length === sizeBefore && modifiedBefore !== null && !!written.modified && written.modified.getTime() === modifiedBefore
+            : !written.exists;
+          var notExported = hostRejected && outputUntouched ? { mutationOutcome: "not_applied", timelineChanged: false, exported: false } : null;
+          if (exportResult === false) return __error("Premiere rejected the sequence export; nothing was written to " + outputPath + ".", notExported);
+          if (notExported) return __error("Premiere did not write " + outputPath + " (" + exportResult + ").", notExported);
           if (!written.exists || written.length <= 0) {
             return __error("Premiere did not write " + outputPath + (exportResult ? " (" + exportResult + ")" : "") + ".");
           }

@@ -399,7 +399,7 @@ describe("PR #3 follow-ups — color_correct and export_sequence", () => {
     const script = await scriptFor(exportTools.export_sequence, { output_path: "/tmp/out.mp4" });
 
     expect(script).toContain("var exportResult = seq.exportAsMediaDirect(");
-    expect(script).toContain('if (exportResult === false) return __error("Premiere rejected the sequence export; nothing was written to " + outputPath + ".")');
+    expect(script).toContain('if (exportResult === false) return __error("Premiere rejected the sequence export; nothing was written to " + outputPath + ".", notExported)');
     expect(script).toContain("if (!written.exists || written.length <= 0)");
     expect(script).toContain("verified: true");
   });
