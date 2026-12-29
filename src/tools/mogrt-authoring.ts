@@ -1,3 +1,4 @@
+import { reserveTemplatePreview } from "../workflows/http-previews.js";
 import { assertNoSymlinkedPaths } from "../security/path-guard.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, openSync, closeSync, readSync, statSync } from "node:fs";
@@ -731,6 +732,7 @@ export function getMogrtAuthoringTools(
         requireCapability(capabilities, "filesystem", operationId);
         const plan = buildMogrtPlan(args, directoryExists);
         const token = tokenFactory();
+        reserveTemplatePreview(plans, now);
         plans.set(token, { plan, expiresAt: now() + PLAN_TTL_MS });
         return {
           success: true,

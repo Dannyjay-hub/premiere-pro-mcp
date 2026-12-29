@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { previewState } from "../workflows/http-previews.js";
 import { sendCommand, type BridgeOptions } from "../bridge/file-bridge.js";
 import { requireCapability, resolveCapabilities, createOperationId, type CapabilityConfig } from "../security/index.js";
 import { assertInvocationNotCancelled, currentInvocation } from "../workflows/invocation-context.js";
@@ -15,7 +16,7 @@ const properties={
 };
 export function getTightenPauseTools(options:BridgeOptions,dependencies:{getToolCatalog?:()=>Record<string,{handler:(args:any)=>Promise<any>}>;capabilities?:CapabilityConfig}={}){
  const capabilities=dependencies.capabilities??resolveCapabilities();
- const previews=new Map<string,{expires:number;request:ReturnType<typeof pauseRequest>;snapshot?:PauseSnapshot;plan?:ReturnType<typeof pausePlan>;rippleArgs?:any}>();
+ const previews=previewState("tighten-pause",()=>new Map<string,{expires:number;request:ReturnType<typeof pauseRequest>;snapshot?:PauseSnapshot;plan?:ReturnType<typeof pausePlan>;rippleArgs?:any}>());
  const refuse=(error:unknown)=>({success:false,error:String(error),data:{outcome:"not_applied",mutationOutcome:"not_applied",mutationAttempted:false,timelineChanged:false}});
  async function inspect(){const invocation=currentInvocation(),prior=invocation?.dispatched;try{const reply=await sendCommand(inspectPauseScript(),{...options,mutating:false,mutationOnTimeout:false});if(!reply.success)throw Error(reply.error??"Pause inspection failed");return reply.data as PauseSnapshot;}finally{if(invocation)invocation.dispatched=prior===true;}}
  return {

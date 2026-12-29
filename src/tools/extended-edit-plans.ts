@@ -1,3 +1,4 @@
+import { previewState } from "../workflows/http-previews.js";
 import { randomUUID } from "node:crypto";
 import { buildToolScript, escapeForExtendScript } from "../bridge/script-builder.js";
 import { sendCommand, type BridgeOptions } from "../bridge/file-bridge.js";
@@ -111,7 +112,7 @@ function target(snapshot: TimelineSnapshot, clip: TimelineClip, step: Step) {
 }
 export function getExtendedEditPlanTools(options: BridgeOptions, dependencies: TimelineEditorialDependencies = {}) {
   const capabilities = dependencies.capabilities ?? resolveCapabilities(), send = dependencies.send ?? sendCommand, now = dependencies.now ?? Date.now;
-  const plans = new Map<string, { plan: Plan; expires: number }>();
+  const plans = previewState("extended-edit-plans", () => new Map<string, { plan: Plan; expires: number }>());
   return {
     preview_extended_edit_plan: {
       description: "Refuses attached transitions or unreadable transition collections before structural edits; inspect transitionsAffected and use remove_transition first. Preview up to100 distinct bound CEP targets for supported trim, experimental QE split, same-track move, enable, scalar effect and keyframe steps. All targets and descriptor identities validate before token issuance; unsupported links/retiming/unknown source handles refuse. Requires exact saved project path and active sequence. No mutation or atomicity claim.", annotations: { readOnlyHint: true, destructiveHint: false },

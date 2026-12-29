@@ -1,3 +1,4 @@
+import { previewState } from "../workflows/http-previews.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -77,7 +78,7 @@ function rawSnapshot(result: CommandResult, sessionId: string): TimelineSnapshot
 }
 export function getTimelineEditorialTools(bridgeOptions: BridgeOptions, dependencies: TimelineEditorialDependencies = {}) {
   const capabilities = dependencies.capabilities ?? resolveCapabilities(), send = dependencies.send ?? sendCommand, now = dependencies.now ?? Date.now;
-  const sessionId = randomUUID(), cameraPlans = new Map<string, { snapshot: TimelineSnapshot; plan: ReturnType<typeof planStackedCameraEdit>; expires: number }>();
+  const sessionId = previewState("camera-session", randomUUID), cameraPlans = previewState("timeline-editorial", () => new Map<string, { snapshot: TimelineSnapshot; plan: ReturnType<typeof planStackedCameraEdit>; expires: number }>());
   const transcriptStates = new Map<string, { projectItemId: string; projectGuid: string; startAttempted: boolean; outcome: "accepted" | "unknown" }>();
   const invoke = async (name: string, args: Record<string, unknown>) => { const tool = dependencies.getToolCatalog?.()[name]; if (!tool) throw new Error(`Supported tool ${name} is unavailable in this server`); return tool.handler(args); };
   return {

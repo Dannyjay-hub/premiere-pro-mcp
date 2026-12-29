@@ -1,3 +1,4 @@
+import { reserveTemplatePreview } from "../workflows/http-previews.js";
 import { readBoundedRegularFile } from "../security/file-safety.js";
 import { assertNoSymlinkedPaths } from "../security/path-guard.js";
 import { randomUUID } from "node:crypto";
@@ -306,6 +307,7 @@ export function getMogrtStudioTools(bridgeOptions: BridgeOptions, dependencies: 
 
   const issue = <T>(store: Map<string, IssuedPlan<T>>, value: T) => {
     const token = tokenFactory();
+    reserveTemplatePreview(store, now);
     store.set(token, { value, expiresAt: now() + PLAN_TTL_MS });
     return token;
   };
