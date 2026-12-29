@@ -19,8 +19,9 @@ export const MOGRT_DURATION_HELPER = `
       var seq = app.project.activeSequence;
       var frameTicks = seq && seq.timebase ? parseFloat(seq.timebase) : NaN;
       if (!frameTicks || isNaN(frameTicks)) frameTicks = TICKS_PER_SECOND / 24;
-      var targetEndTicks = startTicks + __secondsToTicks(durationSeconds);
-      if (Math.abs(targetEndTicks - endTicks) <= frameTicks) {
+      // Ask for a whole frame, so a length one frame away is never taken as reached.
+      var targetEndTicks = Math.round((startTicks + __secondsToTicks(durationSeconds)) / frameTicks) * frameTicks;
+      if (Math.abs(targetEndTicks - endTicks) < frameTicks / 2) {
         check.status = "verified";
         check.actualSeconds = __ticksToSeconds(endTicks - startTicks);
         return check;
@@ -53,8 +54,8 @@ export const MOGRT_DURATION_HELPER = `
       try { afterEnd = parseFloat(clip.end.ticks); } catch (readError) {}
       if (!isFinite(afterEnd)) { check.error = "the clip end could not be read back"; return check; }
       check.actualSeconds = __ticksToSeconds(afterEnd - startTicks);
-      check.status = Math.abs(afterEnd - targetEndTicks) <= frameTicks ? "verified" : "mismatch";
-      if (check.status !== "verified" && writeErrors.length) check.error = writeErrors.join("; ");
+      check.status = Math.abs(afterEnd - targetEndTicks) < frameTicks / 2 ? "verified" : "mismatch";
+      if (check.status !== "verified") check.error = "the clip end could not be set to the exact frame" + (writeErrors.length ? " (" + writeErrors.join("; ") + ")" : "");
       return check;
     }
 `;

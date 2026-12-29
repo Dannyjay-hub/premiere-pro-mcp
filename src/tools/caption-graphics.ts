@@ -687,27 +687,6 @@ export function buildGraphicsPlaceScript(trackIndex: number, mogrtPath: string, 
           var duration = __mogrtSetDuration(clip, trackIndex, durationSeconds);
           entry.duration = duration.status;
           if (duration.status === "blocked" || duration.status === "mismatch") throw new Error("duration not applied: " + (duration.error || duration.status));
-          // The helper accepts an end within a whole frame; the readback needs half a frame, so land on the target.
-          var frameTicksNow = seq.timebase ? parseFloat(seq.timebase) : NaN;
-          if (!frameTicksNow || isNaN(frameTicksNow)) frameTicksNow = TICKS_PER_SECOND / 24;
-          var targetEnd = parseFloat(spec.endTicks);
-          var currentEnd = NaN;
-          try { currentEnd = parseFloat(clip.end.ticks); } catch (endReadError) {}
-          if (isFinite(currentEnd) && Math.abs(currentEnd - targetEnd) > frameTicksNow / 2) {
-            var exactEndDigits = __tickDigits(targetEnd);
-            if (!exactEndDigits) { entry.duration = "mismatch"; throw new Error("clip end ticks are not a valid non-negative value"); }
-            try {
-              var exactEnd = new Time();
-              exactEnd.ticks = exactEndDigits;
-              clip.end = exactEnd;
-            } catch (exactError) {
-              try { clip.end = exactEndDigits; } catch (exactError2) {}
-            }
-            var settledEnd = NaN;
-            try { settledEnd = parseFloat(clip.end.ticks); } catch (settleReadError) {}
-            if (isFinite(settledEnd) && Math.abs(settledEnd - targetEnd) > frameTicksNow / 2) { entry.duration = "mismatch"; throw new Error("clip end could not be set to the exact frame"); }
-            entry.duration = "verified";
-          }
         }
         if (spec.color && colorField) {
           var colorParam = __findParam(comp, colorField);

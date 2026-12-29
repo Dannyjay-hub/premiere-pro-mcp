@@ -2583,14 +2583,18 @@ function __isEmptyKeyList(prop, keys) {
   return timeVarying === false;
 }
 
-// The stored key within 0.01s of a time, or null.
+// The stored key within 0.01s and half a sequence frame of a time, or null.
+// Above 100 fps a frame is shorter than 0.01s, so 0.01s alone could match the
+// neighbouring key.
 function __findKeyNear(prop, time, strict) {
   if (!time) return null;
   var keys = null;
   try { keys = prop.getKeys(); } catch (eKeys) { if (strict) throw eKeys; }
   if (strict && !__isEmptyKeyList(prop, keys) && (!keys || typeof keys.length !== "number" || !isFinite(keys.length) || keys.length < 0 || Math.floor(keys.length) !== keys.length)) throw new Error("Invalid key-list readback");
   if (!keys) return null;
-  var closest = null, closestDelta = TICKS_PER_SECOND * 0.01;
+  var closest = null, closestDelta = TICKS_PER_SECOND * 0.01, keyFrameTicks = NaN;
+  try { keyFrameTicks = __sequenceFrameTicks(app.project.activeSequence); } catch (keyFrameError) {}
+  if (isFinite(keyFrameTicks) && keyFrameTicks > 0) closestDelta = Math.min(closestDelta, keyFrameTicks / 2);
   for (var k = 0; k < keys.length; k++) {
     if (strict && (!keys[k] || !isFinite(parseFloat(keys[k].ticks)))) throw new Error("Invalid key-time readback");
     var delta = Math.abs(parseFloat(keys[k].ticks) - parseFloat(time.ticks));
