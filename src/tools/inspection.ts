@@ -477,7 +477,7 @@ export function getInspectionTools(bridgeOptions: BridgeOptions) {
     },
 
     get_full_clip_info: {
-      description: "Get exhaustive information about a specific clip: all effects with every property value, source media details, footage interpretation, metadata, markers, speed, enabled state, color label, linked clips, and proxy status.",
+      description: "Get exhaustive information about a specific clip: all effects with every property value, source media details, footage interpretation, markers, speed, enabled state, color label, linked clips, and proxy status. Metadata is not included; use get_metadata.",
       parameters: {
         type: "object" as const,
         properties: {
@@ -534,11 +534,6 @@ export function getInspectionTools(bridgeOptions: BridgeOptions) {
                   info.source.fieldType = interp.fieldType;
                   info.source.alphaUsage = interp.alphaUsage;
                 }
-              } catch(e) {}
-              // XMP metadata
-              try {
-                var xmp = src.getProjectMetadata();
-                if (xmp && xmp.length < 5000) info.source.projectMetadata = xmp;
               } catch(e) {}
               // Proxy info
               try { info.source.hasProxy = src.hasProxy(); } catch(e) {}
@@ -616,7 +611,7 @@ export function getInspectionTools(bridgeOptions: BridgeOptions) {
     },
 
     get_project_item_info: {
-      description: "Get detailed information about a project item (media file in the project panel): media path, resolution, duration, frame rate, codec info, metadata, color label, offline status, in/out points, and proxy status.",
+      description: "Get detailed information about a project item (media file in the project panel): media path, frame rate and footage interpretation, color label, offline status, in/out points, proxy status and markers. Metadata is not included; use get_metadata.",
       parameters: {
         type: "object" as const,
         properties: {
@@ -664,19 +659,9 @@ export function getInspectionTools(bridgeOptions: BridgeOptions) {
           // Proxy
           try { info.hasProxy = item.hasProxy(); } catch(e) {}
 
-          // Project metadata (XMP)
-          try {
-            var xmp = item.getProjectMetadata();
-            if (xmp && xmp.length < 10000) info.projectMetadata = xmp;
-            else if (xmp) info.projectMetadataLength = xmp.length;
-          } catch(e) {}
-
-          // XMP metadata
-          try {
-            var xmp2 = item.getXMPMetadata();
-            if (xmp2 && xmp2.length < 10000) info.xmpMetadata = xmp2;
-            else if (xmp2) info.xmpMetadataLength = xmp2.length;
-          } catch(e) {}
+          // Raw metadata packets can hold names, contact details, serial numbers
+          // and file paths, so only get_metadata returns them, after consent.
+          info.metadataNote = "Use get_metadata for metadata fields. Raw packets need its include_sensitive option.";
 
           // Item markers
           info.markers = [];
