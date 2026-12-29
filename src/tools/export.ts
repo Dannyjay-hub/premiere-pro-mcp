@@ -12,6 +12,8 @@ import { gunzipSync } from "node:zlib";
 import { probeMediaDurationSeconds } from "./media-evidence.js";
 import { inspectAudioSignal, type AudioSignalEvidence } from "./audio-signal-evidence.js";
 import { parseEbur128Summary } from "./audio.js";
+import { compareExportWithMaster } from "./export-frame-comparison.js";
+import { writeSoftwareEncodingPreset } from "./software-encoding-preset.js";
 import { exportJobCapacityError, lookupExportJob, MAX_EXPORT_JOBS, registerExportJob, type ExportJobObservation, type ExportJobRecord, type ExportJobStatus } from "./export-job-store.js";
 
 /**
@@ -908,7 +910,7 @@ export function getExportTools(bridgeOptions: BridgeOptions) {
 
     verify_delivery_file: {
       description:
-        "Verify a non-empty delivery file and checksum. Optional export_recovery_id records bounded file stability plus a known expected checksum, or expected duration and full decode, as artifact recovery evidence. File evidence never clears host recovery, proves render lineage or checks frame order.",
+        "Verify a non-empty delivery file and checksum. Optional export_recovery_id records bounded file stability plus a known expected checksum, or expected duration and full decode, as artifact recovery evidence. File evidence never clears host recovery, proves render lineage or checks frame order. reference_master_path compares every video frame with a separately exported master of the same sequence and range, and fails valid when a frame is visibly different.",
       parameters: {
         type: "object" as const,
         properties: {
@@ -916,6 +918,7 @@ export function getExportTools(bridgeOptions: BridgeOptions) {
             type: "string",
             description: "Full path to the exported delivery file",
           },
+          reference_master_path: { type: "string", description: "Optional absolute path to a master of the same unchanged sequence and range, for example exported with Apple ProRes 422 HQ. Every frame's luma is compared; wrong, repeated or out-of-order frames are listed in frameComparison and make valid false. Both files need the same frame rate, frame count and dimensions, at most 600 seconds. Needs ffmpeg and ffprobe. Does not check sound, colour or whether the master is right." },
           export_recovery_id: { type: "string", description: "Exact exportRecovery.id from a lost export reply; reconciles artifact evidence without acknowledging host recovery." },
           expected_duration_seconds: { type: "number", exclusiveMinimum: 0, description: "Known intended range duration for recovery when the lost host reply did not supply it. Never infer this from the output itself." },
           expected_frame_rate: { type: "number", minimum: 1, maximum: 240, description: "Known sequence frame rate for a one-frame duration tolerance; required with an explicit recovery duration." },
@@ -941,6 +944,7 @@ export function getExportTools(bridgeOptions: BridgeOptions) {
       },
       handler: async (args: {
         output_path: string;
+        reference_master_path?: string;
         export_recovery_id?: string;
         expected_duration_seconds?: number;
         expected_frame_rate?: number;
@@ -950,6 +954,7 @@ export function getExportTools(bridgeOptions: BridgeOptions) {
         minimum_size_bytes?: number;
       }) => {
         try {
+          if (args.reference_master_path !== undefined && args.export_recovery_id !== undefined) throw new Error("Reconcile the lost export first, then compare it with reference_master_path in a separate call");
           const recovery = args.export_recovery_id ? readExportRecovery(bridgeOptions, args.export_recovery_id) : null;
           if (recovery) requireRecoveryPath(recovery, args.output_path);
           if (args.expected_duration_seconds !== undefined && (!Number.isFinite(args.expected_duration_seconds) || args.expected_duration_seconds <= 0 || !Number.isFinite(args.expected_frame_rate) || args.expected_frame_rate! < 1 || args.expected_frame_rate! > 240)) throw new Error("Recovery duration requires a positive expected_duration_seconds and expected_frame_rate between 1 and 240");
@@ -959,6 +964,10 @@ export function getExportTools(bridgeOptions: BridgeOptions) {
             expectedSizeBytes: args.expected_size_bytes,
             minimumSizeBytes: args.minimum_size_bytes,
           });
+          if (args.reference_master_path !== undefined) {
+            const frameComparison = await compareExportWithMaster(verification.path, args.reference_master_path);
+            return { success: true, data: { ...verification, valid: verification.valid && frameComparison.passed, frameComparison } };
+          }
           if (!recovery) return { success: true, data: verification };
           const stable = await waitForExportFile(verification.path);
           const expected = args.expected_duration_seconds ?? recovery.expectedDurationSeconds;
@@ -1244,6 +1253,11 @@ export function getExportTools(bridgeOptions: BridgeOptions) {
             type: "string",
             description: "Path to an AME preset file (.epr). Uses the default H.264 (MP4) Match Source preset if omitted.",
           },
+          video_encoder: {
+            type: "string",
+            enum: ["auto", "software"],
+            description: "auto (default) keeps the preset's own setting; Adobe's H.264 presets normally use hardware encoding. software exports with a temporary copy of the H.264 preset set to Software Encoding, which is slower. Use it for a final delivery when a hardware export showed wrong or flashing frames. Works with the default preset and other H.264 presets that store an encoder choice, such as Match Source High bitrate. Refused for presets that do not (Adobe's YouTube and Vimeo presets) and for other formats, including HEVC and ProRes.",
+          },
           range: {
             type: "string",
             enum: ["entire", "in_to_out", "work_area"],
@@ -1272,8 +1286,9 @@ export function getExportTools(bridgeOptions: BridgeOptions) {
         },
         required: ["output_path"],
       },
-      handler: async (args: { sequence_id?: string; activate?: boolean; output_path: string; preset_path?: string; range?: "entire" | "in_to_out" | "work_area"; work_area_only?: boolean; overwrite?: boolean; timeout_minutes?: number; audio_check?: "report" | "expect_signal" }) => {
+      handler: async (args: { sequence_id?: string; activate?: boolean; output_path: string; preset_path?: string; video_encoder?: "auto" | "software"; range?: "entire" | "in_to_out" | "work_area"; work_area_only?: boolean; overwrite?: boolean; timeout_minutes?: number; audio_check?: "report" | "expect_signal" }) => {
         if (args.sequence_id !== undefined && (typeof args.sequence_id !== "string" || !args.sequence_id.trim() || args.sequence_id.length > 256) || args.activate !== undefined && typeof args.activate !== "boolean" || args.activate === true && !args.sequence_id) return { success: false, error: "sequence_id must be a non-empty exact ID; activate:true requires sequence_id", data: { mutationOutcome: "not_applied" } };
+        if (args.video_encoder !== undefined && args.video_encoder !== "auto" && args.video_encoder !== "software") return { success: false, error: "video_encoder must be auto or software; no command was sent", data: { mutationOutcome: "not_applied" } };
         if (args.audio_check !== undefined && args.audio_check !== "report" && args.audio_check !== "expect_signal") return { success: false, error: "audio_check must be report or expect_signal; no command was sent" };
         if (args.range !== undefined && args.work_area_only !== undefined && (args.work_area_only !== (args.range === "work_area"))) return { success: false, error: "CONTRADICTORY_RANGE: range and work_area_only disagree; no command was sent" };
         const range = args.range ?? (args.work_area_only ? "work_area" : "entire");
@@ -1288,6 +1303,23 @@ export function getExportTools(bridgeOptions: BridgeOptions) {
         if (!Number.isFinite(timeoutMinutes) || timeoutMinutes < 1 || timeoutMinutes > 240) {
           return { success: false, error: "timeout_minutes must be between 1 and 240" };
         }
+        let softwarePreset: { path: string; remove: () => void; source: string } | undefined;
+        if (args.video_encoder === "software") {
+          try {
+            let source = args.preset_path;
+            if (!source) {
+              const found = await sendCommand(buildToolScript(`return __result({ presetPath: __findH264Preset() });`), bridgeOptions);
+              if (!found.success) return { ...found, data: { ...(found.data as Record<string, unknown> | undefined), mutationOutcome: "not_applied" } };
+              source = String((found.data as { presetPath?: unknown } | undefined)?.presetPath ?? "");
+              if (!source) return { success: false, error: "Could not locate a default H.264 preset. Pass preset_path explicitly.", data: { mutationOutcome: "not_applied" } };
+            }
+            const preset = inspectExportPresetFile(source).path;
+            softwarePreset = { ...writeSoftwareEncodingPreset(decodeExportPresetContents(readBoundedRegularFile(preset, MAX_EXPORT_PRESET_BYTES)), preset), source: preset };
+          } catch (error) {
+            return { success: false, error: error instanceof Error ? error.message : String(error), data: { mutationOutcome: "not_applied" } };
+          }
+        }
+        const presetArgument = softwarePreset?.path ?? args.preset_path;
         const script = buildToolScript(`
           var seq = app.project.activeSequence;
           if (!seq && !${args.sequence_id ? "true" : "false"}) return __refuse("No active sequence");
@@ -1301,8 +1333,8 @@ export function getExportTools(bridgeOptions: BridgeOptions) {
           seq = targetSequence;
           var outputPath = "${escapeForExtendScript(args.output_path)}";
           
-          ${args.preset_path
-            ? `var presetPath = "${escapeForExtendScript(args.preset_path)}";`
+          ${presetArgument
+            ? `var presetPath = "${escapeForExtendScript(presetArgument)}";`
             : `var presetPath = __findH264Preset();
                if (!presetPath) return __error("Could not locate a default H.264 preset. Pass preset_path explicitly.", { mutationOutcome: "not_applied", timelineChanged: false });`
           }
@@ -1360,8 +1392,12 @@ ${sequenceRangeGuardScript(range)}
           });
         `);
         const result = await recoverableExport(script, { ...bridgeOptions, timeoutMs: timeoutMinutes * 60000 }, args.output_path, args.sequence_id);
+        // After a lost reply Premiere may still need the preset, so the copy stays for the OS to clear.
+        if (softwarePreset && (result.success || (result.data as { mutationOutcome?: unknown } | undefined)?.mutationOutcome === "not_applied")) softwarePreset.remove();
         if (!result.success) return result;
-        const data = result.data as Record<string, unknown> | undefined;
+        const data: Record<string, unknown> | undefined = softwarePreset
+          ? { ...(result.data as Record<string, unknown>), presetUsed: softwarePreset.source, videoEncoder: "software" }
+          : result.data as Record<string, unknown> | undefined;
         const expected = data?.expectedDurationSeconds;
         const frame = data?.frameDurationSeconds;
         const tolerance = typeof frame === "number" && Number.isFinite(frame) && frame > 0 && frame <= 1 ? frame : null;

@@ -1,6 +1,6 @@
 vi.mock("../../src/tools/export-recovery.js", () => ({ recoverableExport: async (script: string, options: unknown) => (await import("../../src/bridge/file-bridge.js")).sendCommand(script, options as never) }));
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanupTempDirs, makeTempDir } from "../helpers/temp-dir.js";
 import { runInNewContext } from "node:vm";
@@ -252,5 +252,71 @@ describe("export_sequence", () => {
   it("with overwrite, verifies the replaced file", async () => {
     host({ existing: ["/out/full.mov"] });
     await expect(tools.export_sequence.handler({ output_path: "/out/full.mov", preset_path: preset, overwrite: true })).resolves.toMatchObject({ success: true, data: { replacedExistingFile: true, sizeBytes: 4096, verified: true } });
+  });
+});
+
+describe("export_sequence video_encoder", () => {
+  const PERFORMANCE = "ADBEMPEGVideoEncodingPerformanceParam";
+  const block = (id: string, value: string) => `<ExporterParam ObjectID="1"><ParamValue>${value}</ParamValue><ParamIdentifier>${id}</ParamIdentifier></ExporterParam>`;
+  const h264 = join(makeTempDir("epr-h264-"), "Match Source.epr");
+  const original = `<PremiereData><ExporterFileType>1211250228</ExporterFileType>${block(PERFORMANCE, "1")}${block(`${PERFORMANCE}UserSelected`, "-1")}</PremiereData>`;
+  writeFileSync(h264, original);
+  const written = { outputPath: "/out/a.mp4", expectedDurationSeconds: 10, frameDurationSeconds: 0.04 };
+  beforeEach(() => vi.mocked(probeMediaDurationSeconds).mockResolvedValue(10));
+  const presetIn = (script: string) => /var presetPath = "([^"]*)"/.exec(script)?.[1]?.replace(/\\\\/g, "\\") ?? "";
+  const reply = (result: unknown) => {
+    const seen: { path: string; text: string }[] = [];
+    mockedSendCommand.mockImplementation(async (script: string) => {
+      const path = presetIn(script);
+      if (!path) return { success: true, data: { presetPath: h264 } };
+      seen.push({ path, text: readFileSync(path, "utf8") });
+      return result as never;
+    });
+    return seen;
+  };
+  const run = (args: Record<string, unknown>) => tools.export_sequence.handler({ output_path: "/out/a.mp4", ...args } as never) as Promise<Result>;
+
+  it("exports with a software copy, names the original preset and removes the copy", async () => {
+    const seen = reply({ success: true, data: { ...written, presetUsed: "copy" } });
+    const result = await run({ preset_path: h264, video_encoder: "software" });
+    expect(result).toMatchObject({ success: true, data: { videoEncoder: "software", presetUsed: h264 } });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].path).not.toBe(h264);
+    expect(basename(seen[0].path)).toBe("Match Source.epr");
+    expect(seen[0].text).toContain(block(`${PERFORMANCE}UserSelected`, "1"));
+    expect(existsSync(dirname(seen[0].path))).toBe(false);
+    expect(readFileSync(h264, "utf8")).toBe(original);
+  });
+  it("finds Premiere's default H.264 preset when none is given", async () => {
+    const seen = reply({ success: true, data: written });
+    expect(await run({ video_encoder: "software" })).toMatchObject({ success: true, data: { presetUsed: h264 } });
+    expect(seen).toHaveLength(1);
+  });
+  it.each([[undefined], ["auto"]])("leaves the preset alone for %s", async (video_encoder) => {
+    const seen = reply({ success: true, data: { ...written, presetUsed: h264 } });
+    const result = await run({ preset_path: h264, video_encoder });
+    expect(seen.map((entry) => entry.path)).toEqual([h264]);
+    expect(result.data).not.toHaveProperty("videoEncoder");
+  });
+  it("keeps the copy when the outcome is unknown and removes it after a refusal", async () => {
+    const lost = reply({ success: false, error: "timed out", data: { mutationOutcome: "unknown" } });
+    expect((await run({ preset_path: h264, video_encoder: "software" })).success).toBe(false);
+    expect(existsSync(lost[0].path)).toBe(true);
+    const refused = reply({ success: false, error: "no", data: { mutationOutcome: "not_applied" } });
+    await run({ preset_path: h264, video_encoder: "software" });
+    expect(existsSync(refused[0].path)).toBe(false);
+  });
+  it.each([
+    ["another format", { preset_path: preset, video_encoder: "software" }, "H.264 preset"],
+    ["an unknown value", { preset_path: h264, video_encoder: "hardware" }, "auto or software"],
+  ])("refuses %s before sending anything", async (_name, args, message) => {
+    expect(await run(args)).toMatchObject({ success: false, error: expect.stringContaining(message), data: { mutationOutcome: "not_applied" } });
+    expect(mockedSendCommand).not.toHaveBeenCalled();
+  });
+  it("reports a missing default preset and a failed lookup as not applied", async () => {
+    mockedSendCommand.mockResolvedValueOnce({ success: true, data: { presetPath: "" } });
+    expect(await run({ video_encoder: "software" })).toMatchObject({ success: false, data: { mutationOutcome: "not_applied" } });
+    mockedSendCommand.mockResolvedValueOnce({ success: false, error: "offline" });
+    expect(await run({ video_encoder: "software" })).toMatchObject({ success: false, error: "offline", data: { mutationOutcome: "not_applied" } });
   });
 });

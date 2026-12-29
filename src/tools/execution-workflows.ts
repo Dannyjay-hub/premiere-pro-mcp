@@ -161,12 +161,13 @@ export function getExecutionWorkflowTools(bridgeOptions: BridgeOptions, options:
       parameters: { type: "object", additionalProperties: false, properties: {
         output_path: { type: "string", minLength: 1, maxLength: 4096, description: "New absolute delivery destination, with extension matching the preset." },
         preset_path: { type: "string", minLength: 1, maxLength: 4096, description: "Explicit validated AME .epr preset." },
+        video_encoder: { type: "string", enum: ["auto", "software"], description: "auto (default) keeps the preset's setting; software exports an H.264 preset with Software Encoding, which is slower." },
         range: { type: "string", enum: ["entire", "in_to_out", "work_area"], description: "Reviewed existing sequence range; this workflow never changes marks." },
         timeout_minutes: { type: "number", minimum: 1, maximum: 240, description: "Native direct-export timeout, default 15 minutes." },
         contract: { type: "object", additionalProperties: true, description: "verify_delivery_conformance arguments except output_path; checked before export." },
         decoded_qc: { type: "boolean", description: "Run existing decoded black/freeze/silence QC after conformance (default false)." },
       }, required: ["output_path", "preset_path", "contract"] },
-      handler: async (args: { output_path: string; preset_path: string; range?: string; timeout_minutes?: number; contract: Record<string, unknown>; decoded_qc?: boolean }) => {
+      handler: async (args: { output_path: string; preset_path: string; video_encoder?: string; range?: string; timeout_minutes?: number; contract: Record<string, unknown>; decoded_qc?: boolean }) => {
         const steps: unknown[] = []; const operationId = randomUUID();
         try {
           for (const name of ["export_sequence", "verify_delivery_file", "verify_delivery_conformance", ...(args.decoded_qc ? ["analyze_video_qc"] : [])]) for (const authority of capabilitiesForToolInvocation(name, {})) if (!capabilities.capabilities.has(authority)) throw new Error(`AUTHORITY_DENIED: ${name} requires ${authority}`);
@@ -185,7 +186,7 @@ export function getExecutionWorkflowTools(bridgeOptions: BridgeOptions, options:
           const identity = record(record(preflight.data).summary);
           if (typeof identity.sequenceId !== "string" || !identity.sequenceId || typeof identity.projectDocumentId !== "string" || !identity.projectDocumentId || typeof identity.projectPath !== "string" || !isAbsolute(identity.projectPath)) throw new Error("EXPORT_IDENTITY_UNKNOWN: save the project and inspect an exact project/sequence receipt first");
           await reportProgress(1, 4, "Export preflight passed; rendering next.");
-          const rendered = await runWithExpectedProject(identity.projectPath, () => runWithExpectedHostTarget({ backend: "cep", sequence_id: identity.sequenceId, project_document_id: identity.projectDocumentId }, () => invoke("export_sequence", { output_path: args.output_path, preset_path: args.preset_path, ...(args.range ? { range: args.range } : {}), ...(args.timeout_minutes ? { timeout_minutes: args.timeout_minutes } : {}) }))); steps.push({ stage: "render", ...rendered });
+          const rendered = await runWithExpectedProject(identity.projectPath, () => runWithExpectedHostTarget({ backend: "cep", sequence_id: identity.sequenceId, project_document_id: identity.projectDocumentId }, () => invoke("export_sequence", { output_path: args.output_path, preset_path: args.preset_path, ...(args.video_encoder ? { video_encoder: args.video_encoder } : {}), ...(args.range ? { range: args.range } : {}), ...(args.timeout_minutes ? { timeout_minutes: args.timeout_minutes } : {}) }))); steps.push({ stage: "render", ...rendered });
           if (!rendered.success) return { success: false, error: rendered.error, data: { outcome: "unknown", operationId, steps, recoveryRequired: true } };
           const output = record(rendered.data);
           const reportedPath = typeof output.outputPath === "string" ? output.outputPath : args.output_path;
