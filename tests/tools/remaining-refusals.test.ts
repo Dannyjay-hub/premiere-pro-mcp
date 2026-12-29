@@ -10,6 +10,11 @@ import { getEditorRequestTools } from "../../src/tools/editor-requests.js";
 import { getMarkerTools } from "../../src/tools/markers.js";
 import { getUtilityTools } from "../../src/tools/utility.js";
 import { getProjectTools } from "../../src/tools/project.js";
+import { getExportTools } from "../../src/tools/export.js";
+import { getAdvancedTools } from "../../src/tools/advanced.js";
+import { getTimelineTools } from "../../src/tools/timeline.js";
+
+type Reply = { success: boolean; error?: string; data?: Record<string, unknown> };
 
 vi.mock("../../src/bridge/file-bridge.js", async original => ({
   ...await original<typeof import("../../src/bridge/file-bridge.js")>(), sendCommand: vi.fn(),
@@ -64,4 +69,29 @@ it("keeps uncertainty after a scale setter or a previous scratch path", async ()
     expect(result.writes).toHaveBeenCalledOnce();
     expect(result.receipt.outcome).toBe("unknown");
   }
+});
+
+it.each(["export_frame", "capture_frame"] as const)("%s without an open sequence is not applied", async (name) => {
+  vi.mocked(sendCommand).mockImplementationOnce(async script => JSON.parse(String(runInNewContext(`${getHelpersSource()}\n${script}`,
+    { app: { enableQE() {}, project: { activeSequence: null } }, qe: { project: {} } }))));
+  const result = await runWithUndoTracking(true, () => getExportTools({})[name].handler({ output_path: "/out/frame.png" } as never)) as Reply;
+  expect(result).toMatchObject({ success: false, error: expect.stringContaining("No active sequence") });
+  expect(mutationReceipt(false, result.data, { dispatched: true }, name).outcome).toBe("not_applied");
+});
+
+it.each([
+  ["slip_edit", { projectId: "p", sequenceId: "s", mediaPath: "" }, "Physical media duration"],
+  ["slip_edit", { mediaPath: "/media/a.mov" }, "identities could not be read"],
+  ["trim_clip", { projectId: "p", sequenceId: "s", mediaPath: "" }, "Physical media duration"],
+  ["trim_clip", { mediaPath: "/media/a.mov" }, "identities could not be read"],
+] as const)("%s that stops after reading the clip is not applied: %j", async (name, evidence, message) => {
+  vi.mocked(sendCommand).mockReset();
+  vi.mocked(sendCommand).mockResolvedValue({ success: true, data: evidence });
+  const handler = name === "slip_edit"
+    ? () => getAdvancedTools({}).slip_edit.handler({ node_id: "clip", offset_seconds: 1 } as never)
+    : () => getTimelineTools({}).trim_clip.handler({ node_id: "clip", new_out_seconds: 5 } as never);
+  const result = await runWithUndoTracking(true, handler) as Reply;
+  expect(result).toMatchObject({ success: false, error: expect.stringContaining(message) });
+  expect(sendCommand).toHaveBeenCalledTimes(1);
+  expect(mutationReceipt(false, result.data, { dispatched: true }, name).outcome).toBe("not_applied");
 });

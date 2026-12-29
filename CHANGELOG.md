@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `export_frame` and `capture_frame` without an open sequence, `slip_edit` and `trim_clip` when ffprobe cannot confirm the media length, and `open_extension` for a panel that is not installed report `not_applied`. They stopped before any change but locked later edits with `HOST_RECOVERY_REQUIRED`.
 - An insert that stops at one of its own checks (track out of range, time between frames, QE unavailable, unreadable track locks) reports `not_applied` and no longer locks later edits with `HOST_RECOVERY_REQUIRED`. This covers `add_to_timeline`, `add_to_timeline_batch`, `insert_from_source`, `apply_edit_plan` and the first placement of `apply_spot_workflow_plan`.
 - `export_sequence` and `export_and_verify` report `not_applied` when Premiere itself returns an error and the output path is unchanged. Before, a preset Premiere cannot encode (live 26.5.2: HEVC presets returned `Error: -1`) locked every later edit.
 - `unlink_selection` no longer reports a verified unlink for a video and audio pair that is out of step. Premiere returns true and shows no links, but links the pair again once it is back in step (live 26.5.2). A linked pair out of step is refused with the steps that do work, and one whose link Premiere hides is reported as unconfirmed. A selection missing a linked partner reports `not_applied` and no longer locks later edits.

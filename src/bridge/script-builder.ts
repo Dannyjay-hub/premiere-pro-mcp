@@ -2131,7 +2131,7 @@ function __sequenceMarkUnset(seq, isIn) {
 
 function __exportStillFrame(outputPath, ticks, overwrite) {
   var seq = app.project.activeSequence;
-  if (!seq) return { ok: false, error: "No active sequence", notes: [] };
+  if (!seq) return { ok: false, notApplied: true, error: "No active sequence; nothing was exported", notes: [] };
 
   var notes = [];
   var restorationFailure = null;

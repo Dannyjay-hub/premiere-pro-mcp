@@ -439,13 +439,13 @@ export function getAdvancedTools(
           mediaPath = typeof evidenceData?.mediaPath === "string" ? evidenceData.mediaPath : "";
           projectId = typeof evidenceData?.projectId === "string" ? evidenceData.projectId : "";
           sequenceId = typeof evidenceData?.sequenceId === "string" ? evidenceData.sequenceId : "";
-          if (!projectId || !sequenceId) return { success: false, error: "Project and sequence identities could not be read; no edit was attempted." };
+          if (!projectId || !sequenceId) return { success: false, error: "Project and sequence identities could not be read; no edit was attempted.", data: { mutationOutcome: "not_applied", timelineChanged: false } };
           mediaDurationTicks = mediaPath ? await probeMediaEndTicks(mediaPath) : null;
         } catch {
           mediaDurationTicks = null;
         }
         if (mediaDurationTicks === null || !Number.isSafeInteger(mediaDurationTicks) || mediaDurationTicks <= 0) {
-          return { success: false, error: "Physical media duration could not be verified in the exact tick range. No edit was attempted. ffprobe must be available and source media must expose readable integer timestamp clocks; editable project In/Out marks are not media boundaries." };
+          return { success: false, error: "Physical media duration could not be verified in the exact tick range. No edit was attempted. ffprobe must be available and source media must expose readable integer timestamp clocks; editable project In/Out marks are not media boundaries.", data: { mutationOutcome: "not_applied", timelineChanged: false } };
         }
         // SEC FORK (#712): the whole bound line is resolved Node-side (numbers
         // embedded) so the generated script never references Node variables.
