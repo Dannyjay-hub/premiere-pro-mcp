@@ -893,6 +893,21 @@ export async function sendPanelCommand(
   return executeOwnedCommand(tempDir, options, () => sendCommandUnchecked(body, options, false));
 }
 
+/**
+ * Keep the result inside the host until the next command. CEP can drop an
+ * evalScript reply (live on 26.5.2: a finished export never answered), and the
+ * panel then reads this copy instead of waiting for good. Scripts not shaped like
+ * buildScript's single function call are left as they are.
+ */
+function keepReply(script: string, id: string): string {
+  const call = script.trim();
+  if (!/^\(function\s*\(\)\s*\{/.test(call) || !call.endsWith("})();")) return script;
+  return `$.global.__mcpReply = { id: "${id}", done: false };
+$.global.__mcpReply.value = ${call}
+$.global.__mcpReply.done = true;
+$.global.__mcpReply.value;`;
+}
+
 async function sendCommandUnchecked(
   script: string,
   options?: BridgeOptions,
@@ -922,7 +937,7 @@ async function sendCommandUnchecked(
     // renameSync is atomic when both paths are in the bridge directory.
     measureStageSync("dispatch", () => {
     writeExclusiveBridgeFile(stagedCmdFile, withHelpers ? `${ensureHelpers(tempDir, options?.helpers)}
-${script}` : script);
+${keepReply(script, id)}` : script);
     stagedOwned = true;
     assertInvocationNotCancelled();
     renameSync(stagedCmdFile, cmdFile);
