@@ -130,7 +130,8 @@ describe("soft subclip restore marks", () => {
     const seconds = run("__requestedMarkWriteSeconds(item, 2, 1.001)", { item: item() });
     expect(seconds).toBeGreaterThan(1.001);
     expect(seconds).toBeLessThan(1.001 + 1 / 48000);
-    expect(run("__requestedMarkWriteSeconds(item, 2, 1.0010101)", { item: item() })).toBe(1.0010101);
+    // Between samples 48048 and 48049: the next sample, so the sound never starts a frame early.
+    expect(run("__requestedMarkWriteSeconds(item, 2, 1.0010101)", { item: item() })).toBeCloseTo((48049 + 0.25) / 48000, 9);
   });
   it("falls back to readable DOM marks when metadata is absent, keeping near-equal DOM marks", () => {
     const source = item("");

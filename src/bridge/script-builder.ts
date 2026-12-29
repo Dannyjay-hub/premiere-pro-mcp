@@ -402,12 +402,16 @@ function __requestedMarkMatches(item, mediaType, observed, requestedSeconds) {
 // Seconds to write for a caller's requested mark. 26.5.2 floors an exact frame
 // (or sample) boundary one frame early (0.5005 s, frame 12 on 23.976 media, reads back as
 // frame 11), so a request on a boundary is written a quarter frame late.
-// Requests between frames are written unchanged and floor as Premiere does.
+// Video requests between frames are written unchanged and floor as Premiere does.
+// Audio requests between samples use the next sample.
 function __requestedMarkWriteSeconds(item, mediaType, seconds) {
   var frameTicks = __requestedMarkFrameTicks(item, mediaType);
   // Audio marks floor an exact sample boundary one sample early the same way
   // (1.001 s reads back as sample 48047 on a 48 kHz item).
-  if (!(frameTicks > 0) && mediaType === 2) frameTicks = TICKS_PER_SECOND / __itemAudioSampleRate(item);
+  if (!(frameTicks > 0) && mediaType === 2) {
+    var sampleTicks = TICKS_PER_SECOND / __itemAudioSampleRate(item);
+    return __biasedMarkSeconds(__sampleAtOrAfterTicks(seconds * TICKS_PER_SECOND, sampleTicks), sampleTicks);
+  }
   if (!(frameTicks > 0)) return seconds;
   var frames = seconds * TICKS_PER_SECOND / frameTicks;
   var nearest = Math.round(frames);
@@ -415,6 +419,17 @@ function __requestedMarkWriteSeconds(item, mediaType, seconds) {
   var boundaryTolerance = 16 * 2.220446049250313e-16 * Math.max(1, Math.abs(frames));
   if (Math.abs(frames - nearest) > boundaryTolerance) return seconds;
   return __biasedMarkSeconds(nearest * frameTicks, frameTicks);
+}
+
+// The first audio sample at or after a position, in ticks. At 29.97 fps most
+// frames fall between 48 kHz samples. Premiere floors a mark to the sample
+// before the frame, then floors the placed clip to the sequence frame before
+// that sample, so the sound lands one frame early (live 26.5.2).
+function __sampleAtOrAfterTicks(ticks, sampleTicks) {
+  var samples = Number(ticks) / sampleTicks;
+  var nearest = Math.round(samples);
+  // Whole ticks carry a rounding error of far less than a thousandth of a sample.
+  return (Math.abs(samples - nearest) < 0.001 ? nearest : Math.ceil(samples)) * sampleTicks;
 }
 
 function __biasedMarkSeconds(ticks, gridTicks) {
@@ -431,8 +446,10 @@ function __biasedMarkSeconds(ticks, gridTicks) {
 function __setItemMarks(item, wantIn, wantOut, mediaType, tolerance) {
   var tol = tolerance > __TICK_MATCH_TOL ? tolerance : __TICK_MATCH_TOL;
   var grid = __mediaGridTicks(item, mediaType);
-  var inSeconds = __biasedMarkSeconds(wantIn, grid);
-  var outSeconds = __biasedMarkSeconds(wantOut, grid);
+  // Only audio has a grid finer than 240 fps.
+  var onSamples = grid > 0 && grid < TICKS_PER_SECOND / 240;
+  var inSeconds = __biasedMarkSeconds(onSamples ? __sampleAtOrAfterTicks(wantIn, grid) : wantIn, grid);
+  var outSeconds = __biasedMarkSeconds(onSamples ? __sampleAtOrAfterTicks(wantOut, grid) : wantOut, grid);
   var currentOut = parseFloat(item.getOutPoint(mediaType).ticks);
   if (parseFloat(wantIn) >= currentOut) {
     item.setOutPoint(outSeconds, mediaType);

@@ -112,13 +112,20 @@ describe("project-item source range units", () => {
     expect(result.data.appliedOutSeconds).toBeCloseTo(47 / fps, 9);
   });
 
-  it.each([24, 24000 / 1001, 30000 / 1001, 48000])("keeps caller marks just below a %s grid boundary below that boundary", (fps) => {
+  it.each([24, 24000 / 1001, 30000 / 1001])("keeps caller marks just below a %s grid boundary below that boundary", (fps) => {
     const seconds = (1 - 0.0004) / fps;
-    const written = runInNewContext(getHelpersSource() + `\n__requestedMarkWriteSeconds(item, ${fps === 48000 ? 2 : 4}, ${seconds})`, {
+    const written = runInNewContext(getHelpersSource() + `\n__requestedMarkWriteSeconds(item, 4, ${seconds})`, {
       item: { getFootageInterpretation: () => ({ frameRate: fps }) },
     });
     expect(written).toBe(seconds);
     expect(Math.floor(written * fps)).toBe(0);
+  });
+
+  it.each([0.6, 1, 1.2])("writes an audio mark at %s samples to the sample at or after it", (samples) => {
+    const written = runInNewContext(getHelpersSource() + `\n__requestedMarkWriteSeconds(item, 2, ${samples / 48000})`, {
+      item: { getFootageInterpretation: () => ({ frameRate: 24 }) },
+    });
+    expect(Math.floor(written * 48000)).toBe(Math.ceil(samples));
   });
 
   it("does not turn the meaningless frame rate of an audio item into a years-wide tolerance", async () => {
