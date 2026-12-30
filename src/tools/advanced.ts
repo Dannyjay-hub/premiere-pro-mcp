@@ -1361,6 +1361,15 @@ export function getAdvancedTools(
           if (!seq) return __error("Failed to create sequence from clips");
           var registered = null;
           for (var r = 0; r < app.project.sequences.numSequences; r++) if (String(app.project.sequences[r].sequenceID) === String(seq.sequenceID)) registered = app.project.sequences[r];
+          // Premiere drops the end of the name after a dot as if it were a file
+          // extension ("S29.97" becomes "S29"; live 26.5.2). Renaming keeps it.
+          var wantedName = "${escapeForExtendScript(args.name)}";
+          if (registered && !beforeIds[String(registered.sequenceID)] && registered.name !== wantedName && wantedName.indexOf(registered.name + ".") === 0) {
+            try {
+              registered.name = wantedName;
+              if (registered.projectItem && registered.projectItem.name !== wantedName) registered.projectItem.name = wantedName;
+            } catch (renameError) {}
+          }
           var observedItems = [], appliedCount = 0, readable = true;
           try {
             if (!registered || !String(seq.sequenceID)) readable = false;
@@ -1392,7 +1401,7 @@ export function getAdvancedTools(
             lastStart = observedItems[match].start;
             for (var u = 0; u < observedItems.length; u++) if (observedItems[u].id === observedItems[match].id && observedItems[u].start === lastStart) used[u] = true;
           }
-          var identityVerified = !!registered && !!String(seq.sequenceID) && !beforeIds[String(seq.sequenceID)] && registered.name === "${escapeForExtendScript(args.name)}";
+          var identityVerified = !!registered && !!String(seq.sequenceID) && !beforeIds[String(seq.sequenceID)] && registered.name === wantedName;
           var verified = identityVerified && placementVerified;
           var receipt = { created: !!registered, name: registered ? registered.name : null, id: seq.sequenceID, clipCount: readable ? appliedCount : null, requestedClipCount: items.length, verified: verified, outcome: !readable ? "committed_unverified" : (verified ? "verified" : "failed"), verification: "Sequence identity, name and ordered source placements only; playback and persistence remain unverified." };
           if (readable && !verified) return __jsonStringify({ success: false, error: "Created sequence did not match the requested identity, name or source placements.", data: receipt });
