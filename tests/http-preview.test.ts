@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { Server } from "node:http";
 import { realpathSync } from "node:fs";
 import { HttpPreviews, previewOwner, previewState, reserveTemplatePreview } from "../src/workflows/http-previews.js";
-import { makeTempDir, cleanupTempDirs } from "./helpers/temp-dir.js";
+import { cleanupTempDirs, makePrivateBridgeTempDir } from "./helpers/temp-dir.js";
 import { expect, it, vi } from "vitest";
 
 const stubs = vi.hoisted(() => ({ send: vi.fn(), cep: vi.fn(), capture: vi.fn() }));
@@ -28,7 +28,8 @@ vi.mock("../src/oauth-resource-server.js", () => ({
 }));
 
 it("claims a preview once across separate HTTP requests by the same operator", async () => {
-  const dir = realpathSync(makeTempDir("preview-http-"));
+  // Windows refuses a bridge folder the connector did not create.
+  const dir = realpathSync(makePrivateBridgeTempDir("preview-http-"));
   const signals = ["SIGINT", "SIGTERM"] as const;
   const original = new Set(signals.flatMap(signal => process.listeners(signal)));
   vi.stubEnv("MCP_AUTH_TOKEN", undefined);
