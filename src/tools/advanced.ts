@@ -31,6 +31,25 @@ const SELECTION_LINK_PREAMBLE = `
             for (var ci = 0; ci < list.length; ci++) if (list[ci] === value) return true;
             return false;
           }
+          // Live 26.5.2: while a linked video and audio clip are out of step,
+          // Premiere can report no links and unlinkSelection() can return true,
+          // yet the pair is linked again once it is back in step.
+          function outOfStepClips() {
+            var rows = [], ids = [];
+            for (var oi = 0; oi < selection.length; oi++) {
+              try {
+                var source = selection[oi].projectItem;
+                if (!source) continue;
+                var offset = Number(selection[oi].start.ticks) - Number(selection[oi].inPoint.ticks);
+                if (isFinite(offset)) rows.push({ id: String(selection[oi].nodeId), source: String(source.nodeId), type: String(selection[oi].mediaType), offset: offset });
+              } catch (offsetError) {}
+            }
+            for (var left = 0; left < rows.length; left++) for (var right = 0; right < rows.length; right++) {
+              // 1 ms ignores rounding between frame and sample clocks.
+              if (rows[left].source === rows[right].source && rows[left].type !== rows[right].type && Math.abs(rows[left].offset - rows[right].offset) > 254016000) { ids.push(rows[left].id); break; }
+            }
+            return ids;
+          }
           function describeSelection() {
             var out = [];
             for (var di = 0; di < selection.length && di < 50; di++) out.push({ nodeId: String(selection[di].nodeId), name: selection[di].name });
@@ -420,13 +439,13 @@ export function getAdvancedTools(
           mediaPath = typeof evidenceData?.mediaPath === "string" ? evidenceData.mediaPath : "";
           projectId = typeof evidenceData?.projectId === "string" ? evidenceData.projectId : "";
           sequenceId = typeof evidenceData?.sequenceId === "string" ? evidenceData.sequenceId : "";
-          if (!projectId || !sequenceId) return { success: false, error: "Project and sequence identities could not be read; no edit was attempted." };
+          if (!projectId || !sequenceId) return { success: false, error: "Project and sequence identities could not be read; no edit was attempted.", data: { mutationOutcome: "not_applied", timelineChanged: false } };
           mediaDurationTicks = mediaPath ? await probeMediaEndTicks(mediaPath) : null;
         } catch {
           mediaDurationTicks = null;
         }
         if (mediaDurationTicks === null || !Number.isSafeInteger(mediaDurationTicks) || mediaDurationTicks <= 0) {
-          return { success: false, error: "Physical media duration could not be verified in the exact tick range. No edit was attempted. ffprobe must be available and source media must expose readable integer timestamp clocks; editable project In/Out marks are not media boundaries." };
+          return { success: false, error: "Physical media duration could not be verified in the exact tick range. No edit was attempted. ffprobe must be available and source media must expose readable integer timestamp clocks; editable project In/Out marks are not media boundaries.", data: { mutationOutcome: "not_applied", timelineChanged: false } };
         }
         // SEC FORK (#712): the whole bound line is resolved Node-side (numbers
         // embedded) so the generated script never references Node variables.
@@ -1036,7 +1055,7 @@ export function getAdvancedTools(
 
     unlink_selection: {
       description:
-        "Unlink the currently selected video and audio clips in the active sequence, then read the links back. Premiere only unlinks when every clip of a linked group is selected, so a selection missing a linked partner is refused before anything changes.",
+        "Unlink the currently selected video and audio clips in the active sequence, then read the links back. Premiere only unlinks when every clip of a linked group is selected, so a selection missing a linked partner is refused before anything changes. A linked pair that is out of step is refused too, because Premiere links it again once it is back in step.",
       parameters: {},
       handler: async () => {
         const script = buildToolScript(`
@@ -1054,11 +1073,19 @@ export function getAdvancedTools(
               if (!selectedIds[ids[q]] && !contains(unselectedPartners, ids[q])) unselectedPartners.push(ids[q]);
             }
           }
+          var outOfStep = outOfStepClips();
+          if (!anyLinked && outOfStep.length) {
+            return __result({ unlinked: false, alreadyUnlinked: null, verified: false, outcome: "not_applied", mutationOutcome: "not_applied", outOfStep: outOfStep, clips: describeSelection(),
+              warning: "Premiere reports no links, but these clips use the same source and are out of step, and Premiere hides the link of an out-of-step pair. They may link again once back in step. To be sure, move them back in step (move_clip with include_linked: false), unlink, then move them apart. Nothing was changed." });
+          }
           if (!anyLinked) return __result({ unlinked: false, alreadyUnlinked: true, verified: true, outcome: "verified", clips: describeSelection() });
           // Live 26.5.2: unlinkSelection() returns false and changes nothing
           // unless every clip of the linked group is selected.
           if (unselectedPartners.length) {
-            return __jsonStringify({ success: false, error: "Premiere only unlinks when every linked clip is selected. Also select the linked partner clip(s) " + unselectedPartners.join(", ") + " (for example with set_clip_selection), then retry. Nothing was changed.", data: { unselectedPartners: unselectedPartners } });
+            return __refuse("Premiere only unlinks when every linked clip is selected. Also select the linked partner clip(s) " + unselectedPartners.join(", ") + " (for example with set_clip_selection), then retry. Nothing was changed.", { unselectedPartners: unselectedPartners });
+          }
+          if (outOfStep.length) {
+            return __refuse("These linked clips are out of step, and Premiere does not really unlink an out-of-step pair: it links again once back in step. Move them back in step (move_clip with include_linked: false), unlink, then move them apart. Nothing was changed.", { outOfStep: outOfStep });
           }
           var hostResult = null;
           try { hostResult = seq.unlinkSelection(); } catch (unlinkError) { return __error("Premiere rejected unlinking the selection: " + unlinkError.toString()); }

@@ -65,6 +65,7 @@ describe("CEP panel-side commands", () => {
       const result = panel.run(cmd({ action: "open_extension", extensionId: id }), cep);
       expect(result.success).toBe(false);
       expect(result.error).toContain("not installed");
+      expect(result.data).toEqual({ mutationOutcome: "not_applied", timelineChanged: false });
     }
     expect(cep.requestOpenExtension).not.toHaveBeenCalled();
   });

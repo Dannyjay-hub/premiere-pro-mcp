@@ -47,17 +47,17 @@
 
   function openExtension(cep, extensionId, params) {
     if (typeof extensionId !== "string" || !extensionId.trim()) {
-      return { success: false, error: "extension_id must be a non-empty extension ID." };
+      return { success: false, error: "extension_id must be a non-empty extension ID.", data: { mutationOutcome: "not_applied", timelineChanged: false } };
     }
     extensionId = extensionId.trim();
     var list = installedExtensions(cep);
     if (!list || typeof cep.requestOpenExtension !== "function") {
-      return { success: false, error: "This CEP runtime cannot open extensions." };
+      return { success: false, error: "This CEP runtime cannot open extensions.", data: { mutationOutcome: "not_applied", timelineChanged: false } };
     }
     var found = null;
     for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === extensionId) found = list[i];
     if (!found) {
-      return { success: false, error: "Extension is not installed: " + extensionId + ". Use list_extensions to see installed IDs." };
+      return { success: false, error: "Extension is not installed: " + extensionId + ". Use list_extensions to see installed IDs.", data: { mutationOutcome: "not_applied", timelineChanged: false } };
     }
     cep.requestOpenExtension(extensionId, typeof params === "string" ? params : "");
     return {

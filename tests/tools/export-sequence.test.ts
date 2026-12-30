@@ -154,6 +154,28 @@ describe("export_sequence", () => {
     await expect(tools.export_sequence.handler({ output_path: "/out/full.mov", preset_path: preset })).resolves.toMatchObject({ success: false, error: expect.stringContaining("did not write") });
   });
 
+  it.each([
+    ["an error string", "Error: -1", undefined],
+    ["false", false, undefined],
+    ["an error string with an untouched existing file", "Error: -1", ["/out/full.mov"]],
+  ])("reports a failed export as not applied when the host returns %s and writes nothing", async (_label, returns, existing) => {
+    // Live 26.5.2: HEVC presets returned "Error: -1" without a file, and the
+    // unknown outcome locked every later edit.
+    host({ writes: false, returns, existing });
+    const result = await tools.export_sequence.handler({ output_path: "/out/full.mov", preset_path: preset, overwrite: true }) as Result;
+    expect(result).toMatchObject({ success: false, data: { ...notApplied, exported: false } });
+    expect(mutationReceipt(false, result.data, { dispatched: true }, "export_sequence").outcome).toBe("not_applied");
+  });
+
+  it.each([
+    ["reports success but no file appears", { writes: false, returns: "No Error" }],
+    ["reports an error after changing the output file", { returns: "Error: -1", existing: ["/out/full.mov"] }],
+  ])("does not claim not_applied when the host %s", async (_label, options) => {
+    host(options);
+    const result = await tools.export_sequence.handler({ output_path: "/out/full.mov", preset_path: preset, overwrite: true }) as Result;
+    expect(result.data?.mutationOutcome).not.toBe("not_applied");
+  });
+
   it("renders the in/out range and reports its expected duration (live: 24.4-34.9 s welcome)", async () => {
     const written = host({ marks: [24.4, 34.9] });
     await expect(tools.export_sequence.handler({ output_path: "/out/welcome.mov", preset_path: preset, range: "in_to_out" })).resolves.toMatchObject({
