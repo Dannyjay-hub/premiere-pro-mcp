@@ -3,7 +3,7 @@ import { createContext, runInContext, runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendCommand } from "../../src/bridge/file-bridge.js";
 import { buildScript, getHelpersSource } from "../../src/bridge/script-builder.js";
-import { cleanupTempDirs, makeTempDir } from "../helpers/temp-dir.js";
+import { cleanupTempDirs, makePrivateBridgeTempDir } from "../helpers/temp-dir.js";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -84,10 +84,11 @@ describe.each(panels)("$name lost reply", ({ code }) => {
 describe("saved reply in the command file", () => {
   async function sent(script: string) {
     vi.useRealTimers();
-    const tempDir = makeTempDir("lost-reply-");
-    const pending = sendCommand(script, { tempDir, timeoutMs: 5000 });
+    // Windows refuses a bridge folder the connector did not create, and checks it slowly.
+    const tempDir = makePrivateBridgeTempDir("lost-reply-");
+    const pending = sendCommand(script, { tempDir, timeoutMs: 20_000 });
     let file = "";
-    await vi.waitFor(() => { file = readdirSync(tempDir).find((name) => /^cmd_.*\.jsx$/.test(name)) ?? ""; expect(file).not.toBe(""); });
+    await vi.waitFor(() => { file = readdirSync(tempDir).find((name) => /^cmd_.*\.jsx$/.test(name)) ?? ""; expect(file).not.toBe(""); }, { timeout: 15_000 });
     const id = file.slice(4, -4), text = readFileSync(join(tempDir, file), "utf8");
     writeFileSync(join(tempDir, `res_${id}.json`), '{"success":true}');
     await pending;
@@ -101,8 +102,8 @@ describe("saved reply in the command file", () => {
     const reply = runInContext(body, host);
     expect(JSON.parse(reply)).toMatchObject({ success: true, data: { name: "a" } });
     expect(runInContext("$.global.__mcpReply", host)).toMatchObject({ id, done: true, value: reply });
-  });
+  }, 30_000);
   it("leaves other script shapes unchanged", async () => {
     expect((await sent("var a = 1; a;")).body).toBe("var a = 1; a;");
-  });
+  }, 30_000);
 });
