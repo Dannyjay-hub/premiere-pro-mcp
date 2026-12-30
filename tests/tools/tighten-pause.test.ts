@@ -3,6 +3,7 @@ const state=vi.hoisted(()=>({run:(_s:string):any=>({success:false}),lost:false})
 vi.mock('../../src/bridge/file-bridge.js',()=>({sendCommand:vi.fn(async(s:string,o:any)=>{if(state.lost&&o.mutating)throw Error('reply lost');return state.run(s);})}));
 import { sendCommand } from '../../src/bridge/file-bridge.js';
 import { getTightenPauseTools } from '../../src/tools/tighten-pause.js';
+import { HttpPreviews } from '../../src/workflows/http-previews.js';
 import { resolveCapabilities } from '../../src/security/capabilities.js';
 import { pauseHost, TPS, ticks } from '../helpers/pause-host.js';
 import { pauseRequest } from '../../src/pause/plan.js';
@@ -36,3 +37,12 @@ it('refuses asymmetric linked membership before splitting',async()=>{const f=fix
 it('relinks the right pieces when the razor drops their link',async()=>{const f=fixture(true),p:any=await f.preview();f.host.controls.dropRightLinks=true;const r:any=await apply(f,p);expect(r.error).toBeUndefined();expect(r.data.verified).toBe(true);expect(f.host.calls.filter(c=>c.startsWith('link:'))).toEqual(['link:picture-right+sound-right']);});
 it('accepts unlinked clips, which Premiere reports as null',async()=>{const f=fixture();expect(f.host.seq.audioTracks[0].clips[0].getLinkedItems()).toBeNull();expect((await f.preview()).success).toBe(true);});
 it('verifies linked pieces whatever order the tracks are listed in',async()=>{const V={type:'video',index:0},A={type:'audio',index:0},B={type:'audio',index:1};for(const tracks of [[B,V,A],[A,V,B],[B,A,V],[V,A,B]]){const f=fixture(true,undefined,[{id:'cleaned',origin:'cleaned',side:'whole',type:'audio',track:1,start:ticks(0),end:ticks(10),inPoint:'0',outPoint:ticks(10),links:[]}]);f.host.controls.autoLinks=false;const p:any=await f.preview({tracks});expect(p.error).toBeUndefined();const r:any=await apply(f,p);expect(r.error).toBeUndefined();expect(r.data.verified).toBe(true);expect(r.data.readback.map((x:any)=>({type:x.type,index:x.track}))).toEqual(tracks);const at=(t:any)=>r.data.readback[tracks.indexOf(t)];expect(at(V).right.links).toEqual(['sound-right']);expect(at(A).left.links).toEqual(['picture-left']);expect(at(B).right.links).toEqual([]);}});
+
+// Every HTTP request builds its own tools; fixture() stands for one request.
+it('applies a preview from an earlier HTTP request once, for the same operator only',async()=>{
+  const previews=new HttpPreviews(),request=(operator:string)=>previews.run(operator,()=>fixture());
+  const p:any=await request('one').preview();expect(p.success).toBe(true);
+  const other=request('two');expect(await apply(other,p)).toMatchObject({success:false,data:{outcome:'not_applied'}});expect(other.host.calls).toEqual([]);
+  const second=request('one');expect(await apply(second,p)).toMatchObject({success:true});
+  const third=request('one');expect(await apply(third,p)).toMatchObject({success:false,data:{outcome:'not_applied'}});expect(third.host.calls).toEqual([]);
+});

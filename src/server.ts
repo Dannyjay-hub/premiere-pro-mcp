@@ -1,3 +1,4 @@
+import { previewState, previewOwner } from "./workflows/http-previews.js";
 import { randomUUID } from "node:crypto";
 import { requiredArgumentError } from "./security/required-arguments.js";
 import {
@@ -341,7 +342,10 @@ function collectStaticTools(
     failFastOnUnreadyHeartbeat: bridgeOptions.failFastOnUnreadyHeartbeat ?? false,
     capabilities: [...capabilities.capabilities].sort(),
   });
-  const cached = toolCatalogCache.get(cacheKey);
+  // Several otherwise static tools own confirmation maps. Never reuse
+  // their closures across authenticated operators or with stdio.
+  const catalog = previewOwner() ? previewState("catalog", () => new Map<string, Record<string, ToolDef>>()) : toolCatalogCache;
+  const cached = catalog.get(cacheKey);
   if (cached) return cached;
 
   const tools: Record<string, ToolDef> = {
@@ -408,7 +412,7 @@ function collectStaticTools(
     ...getInterchangeWorkflowTools(bridgeOptions),
     ...getTemporalRenderEvidenceTools(bridgeOptions),
   };
-  toolCatalogCache.set(cacheKey, tools);
+  catalog.set(cacheKey, tools);
   return tools;
 }
 
@@ -569,7 +573,7 @@ export function createServer(
   // instances share one process-wide namespace — the same Premiere host —
   // otherwise a client retry after timeout would apply the edit twice.
   const idempotencyNamespace = serverOptions.statelessHttp
-    ? STATELESS_HTTP_IDEMPOTENCY_NAMESPACE
+    ? (previewOwner() ?? STATELESS_HTTP_IDEMPOTENCY_NAMESPACE)
     : randomUUID();
 
   const capabilities = resolveCapabilities();

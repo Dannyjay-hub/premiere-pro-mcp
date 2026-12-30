@@ -1,3 +1,4 @@
+import { previewState, previewOwner } from "../workflows/http-previews.js";
 import { createHash, randomBytes } from "node:crypto";
 import { buildToolScript, escapeForExtendScript } from "../bridge/script-builder.js";
 import { BridgeOptions, sendCommand } from "../bridge/file-bridge.js";
@@ -55,9 +56,12 @@ function validate(args: Args): string | null {
   return null;
 }
 
-const pending = new Map<string, { digest: string; fingerprint: string; expires: number }>();
+const makePending = () => new Map<string, { digest: string; fingerprint: string; expires: number }>();
+const localPending = makePending();
+const pendingForCaller = () => previewOwner() ? previewState("ripple", makePending) : localPending;
 function digest(args: Args) { return createHash("sha256").update(JSON.stringify({ sequence_id: args.sequence_id, ranges: args.ranges, scope: args.scope, range_content: args.range_content, allow_large_ripple: args.allow_large_ripple === true, batch_size: args.batch_size })).digest("hex"); }
 function issue(args: Args, fingerprint: string): string {
+  const pending = pendingForCaller();
   for (const [key, value] of pending) if (value.expires < Date.now()) pending.delete(key);
   const token = randomBytes(24).toString("hex");
   pending.set(token, { digest: digest(args), fingerprint, expires: Date.now() + 30 * 60 * 1000 });
@@ -65,6 +69,7 @@ function issue(args: Args, fingerprint: string): string {
 }
 function consume(token: string | undefined, args: Args): string | null {
   if (!token) return null;
+  const pending = pendingForCaller();
   const record = pending.get(token);
   pending.delete(token);
   return record && record.expires >= Date.now() && record.digest === digest(args) ? record.fingerprint : null;

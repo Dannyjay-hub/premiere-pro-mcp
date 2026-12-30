@@ -1,3 +1,4 @@
+import { previewState } from "../workflows/http-previews.js";
 import { randomUUID } from "node:crypto";
 import { buildToolScript, escapeForExtendScript } from "../bridge/script-builder.js";
 import { sendCommand, type BridgeOptions } from "../bridge/file-bridge.js";
@@ -11,7 +12,7 @@ import type { TimelineEditorialDependencies } from "./timeline-editorial.js";
 
 export function getSceneReviewWorkflowTools(options: BridgeOptions, dependencies: TimelineEditorialDependencies & { probeDuration?: typeof probeMediaDurationTicks } = {}) {
   const capabilities = dependencies.capabilities ?? resolveCapabilities(), send = dependencies.send ?? sendCommand, now = dependencies.now ?? Date.now;
-  const plans = new Map<string, { projectPath: string; projectId: string; mediaPath: string; name: string; parentBinId?: string; mode: "markers" | "subclips" | "both"; segmentation: ReturnType<typeof planSceneSegmentation>; expires: number }>();
+  const plans = previewState("scene-review-workflow", () => new Map<string, { projectPath: string; projectId: string; mediaPath: string; name: string; parentBinId?: string; mode: "markers" | "subclips" | "both"; segmentation: ReturnType<typeof planSceneSegmentation>; expires: number }>());
   const invoke = async (name: string, args: Record<string, unknown>) => { const tool = dependencies.getToolCatalog?.()[name]; if (!tool) throw new Error(`Supported route ${name} unavailable`); return tool.handler(args); };
   return {
     preview_scene_review_workflow: {

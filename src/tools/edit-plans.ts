@@ -1,3 +1,4 @@
+import { previewOwner } from "../workflows/http-previews.js";
 import { createHash } from "node:crypto";
 import { BridgeOptions, sendCommand } from "../bridge/file-bridge.js";
 import { validateBridgeScriptSize } from "../bridge/script-size.js";
@@ -298,6 +299,10 @@ export function getEditPlanTools(bridgeOptions: BridgeOptions, dependencies: Edi
   const capabilities = dependencies.capabilities ?? resolveCapabilities();
   const auditSink = dependencies.auditSink ?? stderrAuditSink;
   const nextId = dependencies.operationIdFactory ?? createOperationId;
+  const owner = previewOwner();
+  const planDigest = (plan: EditPlan) => owner
+    ? createHash("sha256").update(owner).update(confirmationToken(plan)).digest("hex")
+    : confirmationToken(plan);
   const tokenStore = dependencies.tokenStore ?? createEditPlanTokenStore(bridgeOptions);
   const planParameter = {
     type: "object",
@@ -351,7 +356,7 @@ export function getEditPlanTools(bridgeOptions: BridgeOptions, dependencies: Edi
         }
         try { validateBridgeScriptSize(buildApplyScript(plan, binding)); }
         catch { return { success: false, error: "The bound apply command exceeds the bridge's 500KB size limit; split the plan into smaller previews. No confirmation token was issued" }; }
-        return { success: true, data: { operationId, changes: describe(plan), confirmationToken: tokenStore.issue(confirmationToken(plan), binding), targetsValidated: true, applied: false } };
+        return { success: true, data: { operationId, changes: describe(plan), confirmationToken: tokenStore.issue(planDigest(plan), binding), targetsValidated: true, applied: false } };
       },
     },
     apply_edit_plan: {
@@ -366,7 +371,7 @@ export function getEditPlanTools(bridgeOptions: BridgeOptions, dependencies: Edi
         try {
           requireCapability(capabilities, "edit", operationId);
           const plan = validateEditPlan(args.plan);
-          const binding = validateEditPlanHostBinding(tokenStore.consume(args.confirmation_token, confirmationToken(plan)));
+          const binding = validateEditPlanHostBinding(tokenStore.consume(args.confirmation_token, planDigest(plan)));
           emitAudit(auditSink, { operationId, action: "apply_edit_plan", outcome: "started", details: { operationCount: plan.operations.length } });
           const rippleOps = plan.operations.filter((operation) => operation.type === "remove_clip" && operation.ripple === true).length;
           let result;

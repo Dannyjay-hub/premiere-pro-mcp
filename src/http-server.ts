@@ -27,6 +27,7 @@
  *   HTTP resource use. See README.
  */
 
+import { HttpPreviews } from "./workflows/http-previews.js";
 import http from "node:http";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
@@ -101,6 +102,7 @@ const oauthResourceServer = httpAuth.oauth ? new OAuthResourceServer(httpAuth.oa
 // keeps memory-backed context durable across those request-scoped servers and
 // avoids repeatedly opening the same JSON or SQLite store.
 const projectContextRepository = new ProjectContextRepository();
+const previews = new HttpPreviews();
 const mediaWatchRegistry = new MediaWatchRegistry();
 const mcpHandler = createMcpHandler(
   () => createServer(bridgeOptions, { telemetry, contextRepository: projectContextRepository, mediaWatchRegistry, statelessHttp: true }),
@@ -287,7 +289,7 @@ const httpServer = http.createServer(async (req, res) => {
   });
 
   try {
-    await handleMcpRequest(req, res, parsedBody);
+    await previews.run(authenticatedIdentity, () => handleMcpRequest(req, res, parsedBody));
     telemetry.capture("mcp_request", {
       outcome: res.statusCode >= 400 ? "failed" : "succeeded",
       method: req.method ?? "unknown",

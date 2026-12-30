@@ -4,6 +4,7 @@ vi.mock('../../src/bridge/file-bridge.js',()=>({sendCommand:vi.fn(async(s:string
 import * as analysis from '../../src/audio-replacement/analysis.js';
 import { getReplaceClipAudioTools } from '../../src/tools/replace-clip-audio.js';
 import { getAudioTools } from '../../src/tools/audio.js';
+import { HttpPreviews } from '../../src/workflows/http-previews.js';
 import { resolveCapabilities } from '../../src/security/capabilities.js';
 import { replacementHost, T } from '../helpers/replacement-host.js';
 import { sendCommand } from '../../src/bridge/file-bridge.js';
@@ -41,3 +42,12 @@ it('refuses before any write when the destination is muted after the preview',as
 it('skips the effect copy and still sets the level when the original has only built-in components',async()=>{const f=fixture(),p:any=await f.preview({copy_effects_from_original:true,loudness_target_lufs:-16});expect(p.data).toMatchObject({copyEffects:true,effectsToCopy:0});const r:any=await apply(f,p);expect(r.success).toBe(true);expect(f.copy).not.toHaveBeenCalled();expect(r.data.steps.map((s:any)=>s.step)).toEqual(['placement','mute_original','copy_effects','volume_level','final_readback']);expect(r.data.steps[2]).toMatchObject({skipped:true,receipt:{data:{verified:true,mutationAttempted:false}}});expect(r.data.gainAppliedDb).toBe(7);});
 it('copies effects when there are some and refuses if they change after the preview',async()=>{const f=fixture();f.host.addEffect('DeEsser');const p:any=await f.preview({copy_effects_from_original:true});expect(p.data.effectsToCopy).toBe(1);expect((await apply(f,p)).success).toBe(true);expect(f.copy).toHaveBeenCalledTimes(1);const g=fixture(),q:any=await g.preview({copy_effects_from_original:true});g.host.addEffect('DeEsser');expect(await apply(g,q)).toMatchObject({success:false,data:{outcome:'not_applied'}});expect(g.host.calls).toEqual([]);});
 it('refuses an effect copy it cannot check, before any write',async()=>{const f=fixture();f.host.audio.components=undefined;expect(await f.preview({copy_effects_from_original:true})).toMatchObject({success:false,error:expect.stringContaining('could not be read'),data:{outcome:'not_applied'}});expect((await f.preview()).success).toBe(true);expect(f.host.calls).toEqual([]);});
+
+// Every HTTP request builds its own tools; fixture() stands for one request.
+it('applies a preview from an earlier HTTP request once, for the same operator only',async()=>{
+  const previews=new HttpPreviews(),request=(operator:string)=>previews.run(operator,()=>fixture());
+  const p:any=await request('one').preview();expect(p.success).toBe(true);
+  const other=request('two');expect(await apply(other,p)).toMatchObject({success:false,data:{outcome:'not_applied'}});expect(other.host.calls).toEqual([]);
+  const second=request('one');expect(await apply(second,p)).toMatchObject({success:true});
+  const third=request('one');expect(await apply(third,p)).toMatchObject({success:false,data:{outcome:'not_applied'}});expect(third.host.calls).toEqual([]);
+});

@@ -1,3 +1,4 @@
+import { previewState, previewOwner } from "../workflows/http-previews.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -285,7 +286,7 @@ async function revalidatePlan(
 
 export function getEditorialPlanTools(dependencies: EditorialPlanToolDependencies = {}) {
   const repository = dependencies.repository ?? new ProjectContextRepository();
-  const issuedPlans = new Map<string, IssuedEditorialPlan>();
+  const issuedPlans = previewState("editorial-plans", () => new Map<string, IssuedEditorialPlan>());
   const tools = {
     create_editorial_plan: {
       description: "Create a local, evidence-backed editorial workflow plan from captured project context. It never calls an LLM, uploads media, or changes Premiere.",
@@ -490,6 +491,7 @@ export function getEditorialPlanTools(dependencies: EditorialPlanToolDependencie
             throw new Error("confirmation_token must be the exact opaque token returned by preview_editorial_plan for this server-issued plan");
           }
           const operationId = requiredText(args.operation_id, "operation_id", 64);
+          if (previewOwner()) delete issuedPlan.confirmationToken;
           const revalidationError = await revalidatePlan(repository, plan);
           if (revalidationError) return { success: false, error: revalidationError };
           const operations = resolveOrganizationOperations(plan, args.organization_operations);
