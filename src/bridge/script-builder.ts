@@ -49,8 +49,21 @@ function __uuid() {
 
 var TICKS_PER_SECOND = 254016000000;
 
+// Read a tick or seconds value without losing its exponent. ExtendScript turns
+// a number into text before parseFloat reads it, and parseFloat stops at the
+// "e": live 26.5.2, a fractional 2.118e14 ticks (frame 20000 at 23.976) came
+// back as 2.118. Whole numbers were read correctly there, but __tickDigits
+// records the same text form for them from 1e15 on 26.5.3.
+function __tickNumber(value) {
+  if (typeof value === "number") return value;
+  if (value === null || value === undefined) return NaN;
+  var text = String(value);
+  var parts = /^\\s*([+-]?[0-9.]+)e([+-]?[0-9]+)\\s*$/i.exec(text);
+  return parts ? parseFloat(parts[1]) * Math.pow(10, Number(parts[2])) : parseFloat(text);
+}
+
 function __ticksToSeconds(ticks) {
-  return parseFloat(ticks) / TICKS_PER_SECOND;
+  return __tickNumber(ticks) / TICKS_PER_SECOND;
 }
 
 function __workAreaEnabled(seq) {
@@ -70,7 +83,7 @@ function __workAreaSeconds(value) {
 }
 
 function __secondsToTicks(seconds) {
-  return Math.round(parseFloat(seconds) * TICKS_PER_SECOND);
+  return Math.round(__tickNumber(seconds) * TICKS_PER_SECOND);
 }
 
 // Sequence timeline writes use the sequence's frame grid. Premiere stores
@@ -102,7 +115,7 @@ function __sourceWindowError(clip, physicalEnd, proposedIn, proposedOut, label) 
 function __snapSequenceTicks(sequence, ticks) {
   var frameTicks = __sequenceFrameTicks(sequence);
   if (!isFinite(frameTicks)) throw new Error("the active sequence frame grid could not be read");
-  var frameCount = parseFloat(ticks) / frameTicks;
+  var frameCount = __tickNumber(ticks) / frameTicks;
   var roundedFrames = frameCount < 0 ? -Math.round(-frameCount) : Math.round(frameCount);
   return Math.round(roundedFrames * frameTicks);
 }
@@ -120,8 +133,8 @@ function __frameSnapReceipt(requestedTicks, appliedTicks, frameTicks, requestedN
 // pass the clip's current end is rejected silently. Write the two edges in the
 // order that keeps start < end at every intermediate step (issue #550).
 function __writeClipSpan(item, startTicks, endTicks) {
-  var wantedStart = parseFloat(startTicks);
-  var wantedEnd = parseFloat(endTicks);
+  var wantedStart = __tickNumber(startTicks);
+  var wantedEnd = __tickNumber(endTicks);
   if (!(wantedEnd > wantedStart)) throw new Error("clip span must end after it starts");
   var startDigits = __tickDigits(wantedStart);
   var endDigits = __tickDigits(wantedEnd);
@@ -149,9 +162,9 @@ function __isTrackLocked(track) {
 // Seconds used to put marks back. Exact tick-boundary seconds can floor one
 // media frame early on 26.5.2; write a quarter grid past the boundary.
 function __restoreSecondsFromTicks(ticks, gridTicks) {
-  var grid = parseFloat(gridTicks);
+  var grid = __tickNumber(gridTicks);
   if (!isFinite(grid) || !(grid > 0)) grid = TICKS_PER_SECOND / 24;
-  return (parseFloat(ticks) + grid / 4) / TICKS_PER_SECOND;
+  return (__tickNumber(ticks) + grid / 4) / TICKS_PER_SECOND;
 }
 
 function __itemAudioSampleRate(item) {
@@ -419,9 +432,9 @@ function __requestedMarkWriteSeconds(item, mediaType, seconds) {
 }
 
 function __biasedMarkSeconds(ticks, gridTicks) {
-  var grid = parseFloat(gridTicks);
+  var grid = __tickNumber(gridTicks);
   if (!isFinite(grid) || !(grid > 0)) grid = TICKS_PER_SECOND / 24;
-  return (parseFloat(ticks) + grid / 4) / TICKS_PER_SECOND;
+  return (__tickNumber(ticks) + grid / 4) / TICKS_PER_SECOND;
 }
 
 // Set a project item's In/Out marks, ordering the writes so the In never
@@ -435,15 +448,15 @@ function __setItemMarks(item, wantIn, wantOut, mediaType, tolerance) {
   var inSeconds = __biasedMarkSeconds(wantIn, grid);
   var outSeconds = __biasedMarkSeconds(wantOut, grid);
   var currentOut = parseFloat(item.getOutPoint(mediaType).ticks);
-  if (parseFloat(wantIn) >= currentOut) {
+  if (__tickNumber(wantIn) >= currentOut) {
     item.setOutPoint(outSeconds, mediaType);
     item.setInPoint(inSeconds, mediaType);
   } else {
     item.setInPoint(inSeconds, mediaType);
     item.setOutPoint(outSeconds, mediaType);
   }
-  return Math.abs(parseFloat(item.getInPoint(mediaType).ticks) - parseFloat(wantIn)) <= tol &&
-    Math.abs(parseFloat(item.getOutPoint(mediaType).ticks) - parseFloat(wantOut)) <= tol;
+  return Math.abs(parseFloat(item.getInPoint(mediaType).ticks) - __tickNumber(wantIn)) <= tol &&
+    Math.abs(parseFloat(item.getOutPoint(mediaType).ticks) - __tickNumber(wantOut)) <= tol;
 }
 
 // Put private source marks back using the quarter-frame-biased seconds from
@@ -525,7 +538,7 @@ function __itemAcceptsRange(item, inTicks, outTicks, mediaType, tolerance) {
   return {
     ok: accepted,
     marksRestored: restored,
-    error: accepted ? "" : "Premiere did not accept a source range of " + __ticksToSeconds(String(parseFloat(outTicks) - parseFloat(inTicks))) + "s from " + __ticksToSeconds(String(inTicks)) + "s on project item " + item.name
+    error: accepted ? "" : "Premiere did not accept a source range of " + __ticksToSeconds(String(__tickNumber(outTicks) - __tickNumber(inTicks))) + "s from " + __ticksToSeconds(String(inTicks)) + "s on project item " + item.name
   };
 }
 
@@ -651,7 +664,7 @@ function __overwriteItemOnRequestedTracks(seq, item, startTicks, videoTrackIndex
 function __ticksToTimecode(ticks, fps) {
   // Count whole frames from ticks first. Deriving frames from fractional
   // seconds floors float error: 121.6 s at 25 fps gave frame 14 instead of 15.
-  var totalFrames = Math.floor(parseFloat(ticks) * fps / TICKS_PER_SECOND + 1e-6);
+  var totalFrames = Math.floor(__tickNumber(ticks) * fps / TICKS_PER_SECOND + 1e-6);
   var framesPerHour = fps * 3600;
   var hours = Math.floor(totalFrames / framesPerHour);
   var remainder = totalFrames - hours * framesPerHour;
@@ -1323,7 +1336,7 @@ function __subclipSourceGridTicks(item) {
 // the request: that absorbs a request rounded to 7 decimals and stays under
 // one sample at any rate up to 768 kHz, so it cannot move an exact sample.
 function __subclipWriteTicks(seconds, gridTicks) {
-  var ticks = parseFloat(seconds) * TICKS_PER_SECOND;
+  var ticks = __tickNumber(seconds) * TICKS_PER_SECOND;
   if (gridTicks > 0) return Math.round((Math.round(ticks / gridTicks) + 0.25) * gridTicks);
   return Math.round(ticks) + Math.round(TICKS_PER_SECOND / 1000000);
 }
@@ -2076,7 +2089,7 @@ function __firstWrittenFile(outputPath, existingNames) {
 // the (path, width, height) call returns false without writing anything.
 function __qeTimecodeForTicks(seq, ticks) {
   var tb = parseFloat(seq.timebase); // ticks per frame
-  var frameIdx = Math.floor(parseFloat(ticks) / tb + 0.000001);
+  var frameIdx = Math.floor(__tickNumber(ticks) / tb + 0.000001);
   if (!(frameIdx >= 0)) frameIdx = 0;
   var frameTicks = frameIdx * tb;
 
@@ -2310,7 +2323,7 @@ function __exportStillFrame(outputPath, ticks, overwrite) {
         // setting the one-frame range or Premiere targets an astronomically large
         // interval and the still export produces no file.
         var frameTicks = parseFloat(seq.timebase);
-        var startTicks = parseFloat(atTicks);
+        var startTicks = __tickNumber(atTicks);
         if (!isFinite(frameTicks) || frameTicks <= 0 || !isFinite(startTicks) || startTicks < 0) return { ok: false, error: "Still-frame export requires a readable finite sequence frame grid and requested ticks", notes: notes };
         var ameMutatedMarks = false;
         var inUnsetRestored = false, outUnsetRestored = false;
@@ -3225,7 +3238,7 @@ function __newTransitionCovers(track, beforeKeys, ticks, frameTicks) {
 }
 
 function __captureLinkGroupsAt(seq, cutTicks, onlyTracks) {
-  var cut = parseFloat(cutTicks);
+  var cut = __tickNumber(cutTicks);
   var groups = [];
   var seen = {};
   var kinds = [["video", seq.videoTracks], ["audio", seq.audioTracks]];
@@ -3262,7 +3275,7 @@ function __captureLinkGroupsAt(seq, cutTicks, onlyTracks) {
 function __relinkRazoredPieces(seq, cutTicks, groups) {
   var outcome = { relinked: 0, failures: [] };
   if (!groups.length) return outcome;
-  var cut = parseFloat(cutTicks);
+  var cut = __tickNumber(cutTicks);
   var tolerance = seq.timebase ? parseFloat(seq.timebase) : TICKS_PER_SECOND / 24;
   var previous = [];
   try {
@@ -3328,7 +3341,7 @@ function __insertClipHonoringSyncLock(seq, item, timeTicks, videoTrackIndex, aud
   if (!videoTrack) return { ok: false, refusedBeforeChange: true, error: "Video track index " + vTrackIndex + " is out of range" };
   if (!audioTrack) return { ok: false, refusedBeforeChange: true, error: "Audio track index " + aTrackIndex + " is out of range" };
 
-  var insertTicks = parseFloat(timeTicks);
+  var insertTicks = __tickNumber(timeTicks);
   // Resolve the exact decimal tick string before any razor or insert so an
   // invalid or negative time is a refusal with no host writes.
   var insertDigits = isNaN(insertTicks) ? null : __tickDigits(timeTicks);
