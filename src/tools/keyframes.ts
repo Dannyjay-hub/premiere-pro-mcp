@@ -539,7 +539,7 @@ export function getKeyframeTools(bridgeOptions: BridgeOptions) {
     },
 
     remove_keyframe: {
-      description: "Remove the keyframe at a time from an effect property and read the remaining keys back. Refuses, changing nothing, when no key is within 0.01s of that time.",
+      description: "Remove the keyframe at a time from an effect property and read the remaining keys back. Refuses, changing nothing, when no key is within 0.01s (or half a frame, if shorter) of that time.",
       parameters: {
         type: "object" as const,
         properties: {
