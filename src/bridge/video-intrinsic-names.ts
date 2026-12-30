@@ -23,7 +23,7 @@ export const VIDEO_INTRINSIC_NAMES: Readonly<Record<string, readonly string[]>> 
 
 // Written as \u escapes so the comparison does not depend on how ExtendScript
 // decodes the helper file.
-const asciiLiteral = (name: string) =>
+export const asciiLiteral = (name: string) =>
   JSON.stringify(name).replace(/[^\x20-\x7e]/g, (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"));
 
 const englishByLocalName = Object.entries(VIDEO_INTRINSIC_NAMES).flatMap(([english, localNames]) =>

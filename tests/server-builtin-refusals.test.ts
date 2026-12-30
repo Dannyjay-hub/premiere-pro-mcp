@@ -48,8 +48,8 @@ const safeCases: Array<{ tool: string; args: Record<string, unknown>; options?: 
   ...[["Volume", "Internal Volume Mono"], ["Panner", "Internal Audio Panner"], ["Motion", "AE.ADBE Motion"], ["Opacity", "AE.ADBE Opacity"]].map(([name, match]) => ({ tool: "remove_effect", args: { effect_name: name }, options: { names: [[name, match]] as Array<[string, string]> } })),
   { tool: "remove_effect", args: { effect_name: "Channel Volume" } },
   { tool: "remove_effect", args: { effect_index: 99 } },
-  { tool: "remove_effect_by_name", args: { effect_name: "Deckkraft" }, options: { names: [["Deckkraft", "AE.ADBE Opacity"]] } },
-  { tool: "remove_all_effects", args: {}, options: { names: [["Deckkraft", "AE.ADBE Opacity"], ["Tint", "AE.ADBE Tint"]] } },
+  { tool: "remove_effect_by_name", args: { effect_name: "Unbekannt" }, options: { names: [["Unbekannt", "AE.ADBE Opacity"]] } },
+  { tool: "remove_all_effects", args: {}, options: { names: [["Unbekannt", "AE.ADBE Opacity"], ["Tint", "AE.ADBE Tint"]] } },
   ...["remove_effect", "remove_effect_by_name", "remove_all_effects"].map(tool => ({ tool, args: tool === "remove_all_effects" ? {} : { effect_name: "Tint" }, options: { mode: "unsupported" as const } })),
 ];
 describe("effect-removal refusals through the real recovery boundary", () => {

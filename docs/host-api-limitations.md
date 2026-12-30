@@ -26,7 +26,7 @@ A registered tool or a successful API return is not evidence that a host can per
 
 ## Localized effect removal
 
-Known component match names and the measured English/es-ES built-in names are protected. The Spanish removal fix has contributor live evidence on Premiere 26.5.2; Shape protection was measured on 25.2.3. This does not establish support for every locale. Unrecognized localization remains a refusal until its built-ins can be classified safely. Time Remapping and Panner still lack confirmed component match names in the reported capture states; see [#674](https://github.com/leancoderkavy/premiere-pro-mcp/issues/674). Do not infer those match names or remove an unknown built-in.
+Known component match names are protected, and so are the built-in display names of every language Premiere 26.5.2 ships, read from its own dictionaries. Only English and es-ES have live evidence (Spanish removal on 26.5.2; Shape protection on 25.2.3); the other languages are covered by automated tests and have not been tried on a host. A confirmed built-in under any other name is still a refusal before anything is removed. Time Remapping and Panner still lack confirmed component match names in the reported capture states; see [#674](https://github.com/leancoderkavy/premiere-pro-mcp/issues/674). Do not infer those match names or remove an unknown built-in.
 
 ## Separate live-host gaps
 
@@ -42,7 +42,7 @@ This ledger retains the original host reports when their issues are closed. Clos
 
 - **#641:** the capability and host-observation tracker is retained here, including unsupported operations and manual checks.
 - **#729:** default CEP relink refuses before the blocking native call, satisfying the report's fail-fast alternative. Successful relink and the affected Adobe native hang remain unverified.
-- **#674:** known English/es-ES and Shape built-ins are protected; additional locales and unmeasured component match names remain unsupported until measured safely.
+- **#674:** built-in names of every shipped language are protected from Premiere's dictionaries; only English and es-ES were measured live. Names outside the dictionaries and unmeasured component match names remain unsupported until measured safely.
 - **#687:** the contributor demonstrated the CEP AME queue/start route. Direct scripted export initialization on the reported host remains unsupported; accepted queue requests do not prove completed renders.
 - **#735:** verified rendering of the affected QE effects on the reported host remains unsupported. Component and property presence cannot establish the requested pixels.
 
