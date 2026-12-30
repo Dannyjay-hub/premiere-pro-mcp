@@ -321,12 +321,38 @@ function stopBridgeHeartbeat() {
 }
 
 // ---- Script Execution ----
-function executeScript(script, callback) {
-  // Script is already wrapped in an IIFE by the MCP server's buildScript(),
-  // so we pass it directly to avoid double-wrapping.
-  cs.evalScript(script, function (result) {
+// CEP can drop an evalScript reply: Premiere finished the script, but its callback
+// never ran, so this engine waited for good. The host answers scripts in order and
+// the server's scripts save their result (see keepReply in file-bridge.ts). Once a
+// reply is overdue, ask for the saved one. A script that is still running, failed
+// or saved nothing answers "waiting", so only a finished result is ever delivered.
+var REPLY_CHECK_MS = 5000;
+var REPLY_RECHECK_MS = 30000;
+var REPLY_GRACE_MS = 2000;
+function executeScript(script, callback, id) {
+  var settled = false;
+  var timer = null;
+  function finish(result) {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
     callback(result);
-  });
+  }
+  function checkAfter(ms) {
+    clearTimeout(timer);
+    timer = setTimeout(check, ms);
+  }
+  function check() {
+    checkAfter(REPLY_RECHECK_MS); // this reply can be dropped too
+    cs.evalScript('(function(){var r=$.global.__mcpReply;return r&&r.id==="' + id + '"&&r.done===true?"done:"+String(r.value):"waiting";})()', function (saved) {
+      if (settled) return;
+      if (String(saved).indexOf("done:") !== 0) { checkAfter(REPLY_CHECK_MS); return; }
+      clearTimeout(timer);
+      timer = setTimeout(function () { finish(String(saved).slice(5)); }, REPLY_GRACE_MS);
+    });
+  }
+  cs.evalScript(script, finish);
+  if (!settled && /^[\w.-]+$/.test(id || "")) checkAfter(REPLY_CHECK_MS);
 }
 
 // ---- Command Processing ----
@@ -483,7 +509,7 @@ function processOneCommand(cmdFileName) {
     // Continue without waiting for the next poll interval, preserving FIFO
     // ordering while minimizing queue handoff latency.
     if (bridgeRunning) processCommands();
-  });
+  }, id);
 }
 
 // ---- Bridge Control ----

@@ -54,7 +54,7 @@ function harness(plugin: "cep-plugin" | "after-effects-cep-plugin") {
     IS_HEADLESS_ENGINE: false, HEADLESS_ENGINE_FILE: "headless-engine.json",
     log() {}, setStatus() {}, commandInFlight: false,
     setInterval: (callback: () => void) => { callbacks.push(callback); return 1; },
-    clearInterval() {}, cs: { evalScript: vi.fn() },
+    clearInterval() {}, executeScript: vi.fn(),
   };
   const names = plugin === "cep-plugin" ? ["writeFile", "writeResponseFile", "deleteFile", "bridgeStopRequested", "writeBridgeHeartbeat"] : ["writeFileAtomic", "heartbeat", "processOne", "replyFor"];
   runInNewContext(functions(`${plugin}/main.js`, names), context);
