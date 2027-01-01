@@ -7,6 +7,7 @@ import {
 } from "../bridge/script-builder.js";
 import { sendCommand, BridgeOptions } from "../bridge/file-bridge.js";
 import { describePresetFolder } from "./encoder-formats.js";
+import { HEVC_SCRIPTING_NOTE } from "./hevc-preset.js";
 import { rippleTimeoutMs } from "./ripple-timeout.js";
 import { DEFAULT_QE_BATCH_SIZE, QE_BATCH_SIZE_ENV, resolveQeBatchSize } from "./qe-batch-size.js";
 
@@ -1859,7 +1860,8 @@ export function getTrackTargetingTools(bridgeOptions: BridgeOptions) {
         if (!result.success) return result;
         const raw = ((result.data as { presets?: Array<{ name: string; path: string; format: string }> })?.presets) ?? [];
         const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
-        let presets = raw.map((preset) => ({ ...preset, ...describePresetFolder(preset.format) }));
+        let presets = raw.map((preset) => ({ ...preset, ...describePresetFolder(preset.format) }))
+          .map((preset) => preset.formatCode === "HEVC" ? { ...preset, warning: HEVC_SCRIPTING_NOTE } : preset);
         if (args.format) {
           const needle = normalize(args.format);
           const byFormat = presets.filter((p) => normalize(`${p.formatLabel} ${p.formatCode ?? ""} ${p.extension ?? ""}`).includes(needle));

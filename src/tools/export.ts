@@ -14,6 +14,7 @@ import { inspectAudioSignal, type AudioSignalEvidence } from "./audio-signal-evi
 import { parseEbur128Summary } from "./audio.js";
 import { compareExportWithMaster } from "./export-frame-comparison.js";
 import { writeSoftwareEncodingPreset } from "./software-encoding-preset.js";
+import { explainHevcRejection, HEVC_SCRIPTING_NOTE, isHevcPresetText, warnHevcHandoff } from "./hevc-preset.js";
 import { exportJobCapacityError, lookupExportJob, MAX_EXPORT_JOBS, registerExportJob, type ExportJobObservation, type ExportJobRecord, type ExportJobStatus } from "./export-job-store.js";
 
 /**
@@ -613,6 +614,16 @@ export function inspectExportPresetFile(presetPath: string) {
   return { path, exists: true as const, regularFile: true as const, sizeBytes: stats.size, modifiedAt: stats.mtime.toISOString() };
 }
 
+/** True for a readable HEVC preset. An unreadable one is left to the checks that report it. */
+function isHevcPresetFile(presetPath: string | undefined): boolean {
+  if (!presetPath) return false;
+  try {
+    return isHevcPresetText(decodeExportPresetContents(readBoundedRegularFile(resolve(presetPath), MAX_EXPORT_PRESET_BYTES)));
+  } catch {
+    return false;
+  }
+}
+
 /** Audio stream layout via ffprobe, or null when ffprobe or an audio stream is unavailable. */
 async function audioLayout(path: string): Promise<{ channels: number; sampleRate: number } | null> {
   try {
@@ -770,7 +781,7 @@ async function describeExportJob(
 
   if (hostState === "error") {
     status = "failed"; terminal = true;
-    reason = `Adobe Media Encoder reported a job error${typeof hostData?.error === "string" && hostData.error ? `: ${hostData.error.slice(0, 512)}` : ""}. Inspect or delete any partial file before retrying.`;
+    reason = `Adobe Media Encoder reported a job error${typeof hostData?.error === "string" && hostData.error ? `: ${hostData.error.slice(0, 512)}` : ""}. Inspect or delete any partial file before retrying.${isHevcPresetFile(job.presetPath) ? ` ${HEVC_SCRIPTING_NOTE}` : ""}`;
   } else if (hostState === "cancelled") {
     status = "cancelled"; terminal = true;
     reason = "Adobe Media Encoder reported the job as cancelled. Any file at output_path may be partial.";
@@ -903,6 +914,7 @@ export function getExportTools(bridgeOptions: BridgeOptions) {
             ...file,
             ...((result.data ?? {}) as Record<string, unknown>),
             hostValidated: true,
+            ...(isHevcPresetFile(file.path) ? { warnings: [HEVC_SCRIPTING_NOTE] } : {}),
           },
         };
       },
@@ -1403,7 +1415,7 @@ ${sequenceRangeGuardScript(range)}
         const result = await recoverableExport(script, { ...bridgeOptions, timeoutMs: timeoutMinutes * 60000 }, args.output_path, args.sequence_id);
         // After a lost reply Premiere may still need the preset, so the copy stays for the OS to clear.
         if (softwarePreset && (result.success || (result.data as { mutationOutcome?: unknown } | undefined)?.mutationOutcome === "not_applied")) softwarePreset.remove();
-        if (!result.success) return result;
+        if (!result.success) return explainHevcRejection(result, isHevcPresetFile(args.preset_path));
         const data: Record<string, unknown> | undefined = softwarePreset
           ? { ...(result.data as Record<string, unknown>), presetUsed: softwarePreset.source, videoEncoder: "software" }
           : result.data as Record<string, unknown> | undefined;
@@ -1989,7 +2001,7 @@ ${sequenceRangeGuardScript(range)}
               : "Premiere returned an AME job ID. Batch startup and output-file creation are not verified by this tool."
           });
         `);
-        return sendCommand(script, bridgeOptions);
+        return warnHevcHandoff(await sendCommand(script, bridgeOptions), isHevcPresetFile(presetPath));
       },
     },
 
@@ -2136,7 +2148,7 @@ ${ameQueueBatchStartScript(startBatch)}
             ${ameQueueBatchStartFields()}
           });
         `);
-        const result = await sendCommand(script, bridgeOptions);
+        const result = warnHevcHandoff(await sendCommand(script, bridgeOptions), isHevcPresetFile(presetPath));
         if (!result.success) return result;
         const data = (result.data ?? {}) as Record<string, unknown>;
         const ameJobId = typeof data.ameJobId === "string" && AME_JOB_ID_PATTERN.test(data.ameJobId) ? data.ameJobId : null;
@@ -2635,7 +2647,7 @@ ${ameQueueBatchStartScript(startBatch)}
             ${ameQueueBatchStartFields()}
           });
         `);
-        return sendCommand(script, bridgeOptions);
+        return warnHevcHandoff(await sendCommand(script, bridgeOptions), isHevcPresetFile(args.preset_path));
       },
     },
 
@@ -2738,7 +2750,7 @@ ${ameQueueBatchStartScript(startBatch)}
             ${ameQueueBatchStartFields()}
           });
         `);
-        return sendCommand(script, bridgeOptions);
+        return warnHevcHandoff(await sendCommand(script, bridgeOptions), isHevcPresetFile(args.preset_path));
       },
     },
 
@@ -2936,7 +2948,7 @@ ${ameQueueBatchStartScript(startBatch)}
             };
           }
         }
-        return result;
+        return warnHevcHandoff(result, args.action === "create" && isHevcPresetFile(presetPath));
       },
     },
   };

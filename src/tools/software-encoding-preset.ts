@@ -8,7 +8,7 @@ import { basename, join } from "node:path";
  * UserSelected at -1, which lets Premiere pick hardware encoding whatever the other
  * one says. Live on 26.5.2 (Apple M5), only 1 in both switched to software encoding: the
  * system hardware encoder went idle and the stream structure changed. HEVC presets hold the
- * same parameters but could not be exported there, so they are refused rather than guessed at.
+ * same parameters, but Adobe does not export HEVC through scripting (see hevc-preset.ts).
  */
 const H264_FILE_TYPE = "1211250228";
 const PERFORMANCE = "ADBEMPEGVideoEncodingPerformanceParam";
