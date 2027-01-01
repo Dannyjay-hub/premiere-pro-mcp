@@ -320,7 +320,7 @@ export function getStockTitleTools(bridgeOptions: BridgeOptions, catalog: () => 
 
     add_title: {
       description:
-        "Add an on-screen title from plain text using a stock Essential Graphics template that ships with Premiere (default: Basic Title). Pass text for one line, or lines to fill the template's text fields in order (for example a lower third's name and role). Premiere-built templates (kind 'premiere') get the text baked into a verified copy before import, because Premiere exposes no writable text for them (textVerification 'template_verified'; confirm the render with export_frame). The baked copy path is returned as templateFile and saved under the application support premiere-pro-mcp/titles folder (macOS: ~/Library/Application Support/premiere-pro-mcp/titles). The cache keeps the newest 50 baked copies by modification time; export or copy templates elsewhere if a project needs older copies retained. After Effects-built templates (kind 'after_effects') are imported and their text fields written by position and read back from Premiere (textVerification 'verified', 'mismatch', 'missing_property', or 'committed_unverified'). The graphic is trimmed to duration_seconds and its length read back. Optional styling: font_family (PostScript name) and font_size write every text run of each AE text control when the template allows font editing (Premiere 26 fontEditValue/fontSizeEditValue runs, or legacy fontName/fontSize keys); fill_color requires one exposed Fill Color control; position moves the whole graphic through intrinsic normalized Motion Position. Each requested field has styleChecks readback. Premiere-authored font/fill styling and align are refused before import: no reliable writable/readable CEP 26.5.2 contract is established. Tracking is unsupported. Font readback confirms the stored name, not installation or rendered glyphs. Use list_stock_titles to see templates, their kind, and how many lines each takes. The result reports every template text field in textFields and the ones left at the template's default text in untouchedFields, with a warning when any remain. Pass fields (label to text) instead of text/lines to change only named fields; each label must name exactly one field or the call is refused before any change. For named fields on an After Effects-built title, the live control labels and count are checked against the template and nothing is written if they differ (textVerification 'missing_property', with the title already imported at its default text).",
+        "Add an on-screen title from plain text using a stock Essential Graphics template that ships with Premiere (default: Basic Title). Pass text for one line, or lines to fill the template's text fields in order (for example a lower third's name and role). Premiere-built templates (kind 'premiere') get the text baked into a verified copy before import, because Premiere exposes no writable text for them (textVerification 'template_verified'; confirm the render with export_frame). The baked copy path is returned as templateFile and saved under the application support premiere-pro-mcp/titles folder (macOS: ~/Library/Application Support/premiere-pro-mcp/titles). The cache keeps the newest 50 baked copies by modification time; export or copy templates elsewhere if a project needs older copies retained. After Effects-built templates (kind 'after_effects') are imported and their text fields written by position and read back from Premiere (textVerification 'verified', 'mismatch', 'missing_property', or 'committed_unverified'). The graphic is trimmed to duration_seconds and its length read back. Optional styling: font_family (PostScript name), font_size, fill_color, align, and position. On Premiere-built templates such as Basic Title, font, size, colour and alignment are written into the same template copy as the text, over the whole of each line given, and read back from it (styleChecks status 'template_verified'). On After Effects-built templates, font_family and font_size write every text run of each text control when the template allows font editing (Premiere 26 fontEditValue/fontSizeEditValue runs, or legacy fontName/fontSize keys), fill_color requires one exposed Fill Color control, and align is refused before import. position moves the whole graphic through intrinsic normalized Motion Position. Each requested field has styleChecks readback. Tracking is unsupported. Font readback confirms the stored name, not installation or rendered glyphs: Premiere shows a substitute for a font it cannot find, so check the title with export_frame. Use list_stock_titles to see templates, their kind, and how many lines each takes. The result reports every template text field in textFields and the ones left at the template's default text in untouchedFields, with a warning when any remain. Pass fields (label to text) instead of text/lines to change only named fields; each label must name exactly one field or the call is refused before any change. For named fields on an After Effects-built title, the live control labels and count are checked against the template and nothing is written if they differ (textVerification 'missing_property', with the title already imported at its default text).",
       parameters: {
         type: "object" as const,
         properties: {
@@ -338,10 +338,10 @@ export function getStockTitleTools(bridgeOptions: BridgeOptions, catalog: () => 
             additionalProperties: { type: "string", maxLength: MAX_MOGRT_TEXT_LENGTH },
             description: "Optional alternative to text/lines: a map from a text field's label (as list_stock_titles shows it) to its text, used when only some fields should change. Every key must name exactly one text field of the template; a label that is empty, unknown, shared by several fields, or named twice is refused before anything changes. Values may be empty strings. Use instead of text and lines, not with them.",
           },
-          font_family: { type: "string", minLength: 1, maxLength: 256, description: "Optional PostScript font name (for example Metropolis-Regular) for every requested AE text field and every text run in it. Requires a template that allows font editing (Premiere 26 fontEditValue runs, or a legacy fontName key). Stored-name readback does not prove the font is installed or rendered." },
-          font_size: { type: "number", exclusiveMinimum: 0, maximum: 1000, description: "Optional text size in points for every requested AE text field and every text run in it. Requires a template that allows size editing (Premiere 26 fontSizeEditValue runs, or a legacy fontSize key)." },
-          fill_color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", description: "Optional opaque #RRGGBB fill through exactly one exposed MGT Fill Color control; does not guess private JSON color encodings." },
-          align: { type: "string", enum: ["left", "center", "right"], description: "Alignment request. Currently refused before import because a reliable CEP text-alignment setter/readback contract is unavailable." },
+          font_family: { type: "string", minLength: 1, maxLength: 256, description: "Optional PostScript font name (for example Metropolis-Regular, not the family name Metropolis) for the whole of every line given. An After Effects-built template must allow font editing (Premiere 26 fontEditValue runs, or a legacy fontName key). Stored-name readback does not prove the font is installed or rendered." },
+          font_size: { type: "number", exclusiveMinimum: 0, maximum: 1000, description: "Optional text size, in the template's own units (Basic Title uses 100 in a 1920x1080 frame), for the whole of every line given. An After Effects-built template must allow size editing (Premiere 26 fontSizeEditValue runs, or a legacy fontSize key)." },
+          fill_color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", description: "Optional #RRGGBB text colour for the whole of every line given. An After Effects-built template must expose exactly one Fill Color control." },
+          align: { type: "string", enum: ["left", "center", "right"], description: "Optional text alignment for every line given, on Premiere-built templates only. The text is aligned to the template's own anchor point, so left starts the line there and right ends it there. Refused before import on After Effects-built templates, which offer no alignment control to scripting." },
           position: { type: "object", properties: { x: { type: "number", minimum: 0, maximum: 1, description: "Horizontal normalized sequence position (0–1)." }, y: { type: "number", minimum: 0, maximum: 1, description: "Vertical normalized sequence position (0–1)." } }, required: ["x", "y"], additionalProperties: false, description: "Optional normalized intrinsic Motion Position of the whole graphic, not its internal text-layer anchor." },
           template: {
             type: "string",
@@ -433,9 +433,8 @@ export function getStockTitleTools(bridgeOptions: BridgeOptions, catalog: () => 
         }
         const styleIndexes = writes.map((write) => write.index);
 
-        const unavailableStyle = args.align !== undefined ? "align has no established CEP text setter/readback contract"
-          : template.kind === "premiere" && (args.font_family !== undefined || args.font_size !== undefined || args.fill_color !== undefined)
-            ? "Premiere-authored templates expose no live font or fill readback; use a compatible AE-authored template with exposed controls" : null;
+        const unavailableStyle = args.align !== undefined && template.kind !== "premiere"
+          ? "align needs a Premiere-built template such as Basic Title; After Effects-built templates offer no alignment control to scripting" : null;
         if (unavailableStyle) return { success: false, error: unavailableStyle, data: { code: "TITLE_STYLE_UNSUPPORTED", outcome: "not_applied", styleChecks: TITLE_STYLE_FIELDS.filter(field => args[field] !== undefined).map(field => ({ field, expected: args[field], actual: null, status: "not_applied", reason: unavailableStyle })) } };
 
         // Premiere-built templates expose no writable text to scripting, so their
@@ -446,22 +445,24 @@ export function getStockTitleTools(bridgeOptions: BridgeOptions, catalog: () => 
           try {
             const bakeLines: Array<string | null> = Array.from({ length: Math.max(...styleIndexes) + 1 }, () => null);
             for (const write of writes) bakeLines[write.index] = write.text;
-            baked = bakePremiereTitle(template.path, bakeLines, undefined, undefined, { strictLayerMapping: fieldsMap !== undefined });
+            baked = bakePremiereTitle(template.path, bakeLines, undefined, undefined, { strictLayerMapping: fieldsMap !== undefined, style: args });
           } catch (error) {
             return {
               success: false,
-              error: `Could not prepare ${template.name} with the requested text: ${error instanceof Error ? error.message : String(error)}. No change was made in Premiere.`,
+              error: `Could not prepare ${template.name} with the requested text and style: ${error instanceof Error ? error.message : String(error)}. No change was made in Premiere.`,
             };
           }
-          if (baked.checks.some((check) => check.actual !== check.expected)) {
+          if ([...baked.checks, ...baked.styleChecks].some((check) => check.actual !== check.expected)) {
             return {
               success: false,
-              error: `The prepared copy of ${template.name} did not read back with the requested text. No change was made in Premiere.`,
+              error: `The prepared copy of ${template.name} did not read back with the requested text and style. No change was made in Premiere.`,
             };
           }
           importPath = baked.path;
         }
 
+        // Only position is left to write on the placed clip of a baked title.
+        const liveStyle: TitleStyleArgs = baked ? { position: args.position } : args;
         const writeCalls = baked ? "" : writes.map((write) => `
             __mogrtWriteTextAt(textProps, textReadback, ${write.index}, "${escapeForExtendScript(write.text)}", "${escapeForExtendScript(JSON.stringify(write.text))}");`).join("");
         const catalogLabels = template.textFields.map((field) => `"${escapeForExtendScript(field.label)}"`).join(",");
@@ -495,7 +496,7 @@ export function getStockTitleTools(bridgeOptions: BridgeOptions, catalog: () => 
             }
           }
           var titleStyleReadback = [];
-          ${buildTitleStyleScript(args, styleIndexes)}
+          ${buildTitleStyleScript(liveStyle, styleIndexes)}
           var durationCheck = __mogrtSetDuration(clip, ${trackIndex}, ${durationSeconds});
           var appliedStartSeconds = null;
           try {
@@ -604,6 +605,10 @@ export function getStockTitleTools(bridgeOptions: BridgeOptions, catalog: () => 
           warnings.push(`${untouchedFields.length} of ${template.textFields.length} text field(s) were not written and still show the template's default text: ${shown}${more}. Pass a line for every field, or name them in fields, to replace them.`);
         }
 
+        if (baked?.styleChecks.some((check) => check.field === "font_family")) {
+          warnings.push(`Premiere shows a substitute font, without an error, when "${args.font_family}" is not the PostScript name of an installed font. Check the title with export_frame.`);
+        }
+
         const durationStatus = (duration as { status?: string } | undefined)?.status ?? "committed_unverified";
         if (durationStatus !== "verified") {
           warnings.push(`Title duration was not verified (${durationStatus}); ${String((duration as { error?: string } | undefined)?.error ?? "check the clip's length on the timeline")}.`);
@@ -611,8 +616,9 @@ export function getStockTitleTools(bridgeOptions: BridgeOptions, catalog: () => 
         const textOk = textVerification === "verified" || textVerification === "template_verified";
         let outcome = textVerification;
         if (textOk) outcome = durationStatus === "verified" ? textVerification : "committed_unverified";
-        const styleChecks = compareTitleStyle(args, styleIndexes, titleStyleReadback);
-        if (styleChecks.some(check => check.status !== "verified")) {
+        const liveStyleChecks = compareTitleStyle(liveStyle, styleIndexes, titleStyleReadback);
+        const styleChecks = [...(baked?.styleChecks ?? []).map((check) => ({ ...check, status: "template_verified" })), ...liveStyleChecks];
+        if (liveStyleChecks.some(check => check.status !== "verified")) {
           outcome = "committed_unverified";
           warnings.push("One or more requested style fields were unavailable or did not read back; inspect styleChecks. The title may already exist.");
         }
@@ -626,7 +632,7 @@ export function getStockTitleTools(bridgeOptions: BridgeOptions, catalog: () => 
             ...(baked
               ? {
                   templateFile: baked.path,
-                  note: "Premiere-built templates expose no text readback, so the text was verified in the imported template file. Use export_frame to confirm the rendered title.",
+                  note: `Premiere-built templates expose no text readback, so the text${baked.styleChecks.length ? " and its style were" : " was"} verified in the imported template file. Use export_frame to confirm the rendered title.`,
                 }
               : {}),
             ...(textChecks ? { textChecks } : {}),

@@ -5,6 +5,7 @@ import { openSync, closeSync, existsSync, lstatSync, readdirSync, renameSync, st
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync, gunzipSync, gzipSync, inflateRawSync } from "node:zlib";
+import type { TitleStyleArgs } from "./title-text-style.js";
 
 /**
  * Text for Premiere-authored Essential Graphics templates.
@@ -17,6 +18,9 @@ import { deflateRawSync, gunzipSync, gzipSync, inflateRawSync } from "node:zlib"
  *   .mogrt (zip) -> project.prgraphic (zip) -> *.prproj (gzip XML)
  *     -> <StartKeyframeValue Encoding="base64"> of each Source Text param
  *        = u32 byteLength, u32 0, UTF-16LE JSON { mTextParam: { mStyleSheet: { mText } } }
+ *
+ * The same JSON holds the layer's look: mFontName, mFontSize and mFillColor as
+ * runs of [first character, value], and mAlignment for the whole layer.
  *
  * bakePremiereTitle writes a copy of the template with the requested text in
  * those blobs and in definition.json, under a fresh capsuleID (Premiere reuses a
@@ -214,16 +218,66 @@ function prprojOf(prgraphic: Buffer): { entries: ZipEntry[]; index: number; xml:
   return { entries, index, xml };
 }
 
-/** Text of every Source Text layer in a Premiere-built template, in document order. */
-export function readPremiereTitleText(mogrtPath: string): string[] {
+/** The style fields that live in a Premiere-built template file. Position is set on the placed clip instead. */
+export const BAKED_STYLE_FIELDS = ["font_family", "font_size", "fill_color", "align"] as const;
+export type BakedStyleField = (typeof BAKED_STYLE_FIELDS)[number];
+export type BakeStyle = Pick<TitleStyleArgs, BakedStyleField>;
+
+const STYLE_RUN_KEYS = { font_family: "mFontName", font_size: "mFontSize", fill_color: "mFillColor" } as const;
+/** mAlignment values used by the stock templates. */
+const ALIGNMENTS = { left: 0, right: 1, center: 2 } as const;
+
+function styleRuns(json: Record<string, any>, key: string): Array<[number, unknown]> | null {
+  const runs = json?.mTextParam?.mStyleSheet?.[key]?.mParamValues;
+  return Array.isArray(runs) && runs.length > 0 && runs.every((run) => Array.isArray(run) && run.length === 2) ? runs : null;
+}
+
+/** Write a style over a whole text layer, or throw when the layer does not store it in the known form. */
+function applyStyle(json: Record<string, any>, style: BakeStyle): void {
+  const setRuns = (field: string, key: string, type: string, value: unknown) => {
+    const runs = styleRuns(json, key);
+    if (!runs || runs.some((run) => typeof run[1] !== type)) throw new Error(`this template does not store ${field} in a known form (${key})`);
+    json.mTextParam.mStyleSheet[key].mParamValues = [[0, value]];
+  };
+  if (style.font_family !== undefined) setRuns("font_family", STYLE_RUN_KEYS.font_family, "string", style.font_family);
+  if (style.font_size !== undefined) setRuns("font_size", STYLE_RUN_KEYS.font_size, "number", style.font_size);
+  if (style.fill_color !== undefined) {
+    setRuns("fill_color", STYLE_RUN_KEYS.fill_color, "number", parseInt(style.fill_color.slice(1), 16));
+    setRuns("fill_color", "mFillVisible", "boolean", true);
+  }
+  if (style.align !== undefined) {
+    if (typeof json.mTextParam.mAlignment !== "number") throw new Error("this template does not store align in a known form (mAlignment)");
+    json.mTextParam.mAlignment = ALIGNMENTS[style.align];
+  }
+}
+
+/** Read one style field of a layer in the form the caller asks for it, or null when its runs differ or it is not stored. */
+function readStyle(json: Record<string, any>, field: BakedStyleField): string | number | null {
+  if (field === "align") {
+    const stored = json?.mTextParam?.mAlignment;
+    return (Object.keys(ALIGNMENTS) as Array<keyof typeof ALIGNMENTS>).find((name) => ALIGNMENTS[name] === stored) ?? null;
+  }
+  const runs = styleRuns(json, STYLE_RUN_KEYS[field]);
+  if (!runs || runs.some((run) => run[1] !== runs[0][1])) return null;
+  const value = runs[0][1];
+  if (field !== "fill_color") return typeof value === "string" || typeof value === "number" ? value : null;
+  return typeof value === "number" ? `#${value.toString(16).padStart(6, "0").toUpperCase()}` : null;
+}
+
+function readSourceTextBlobs(mogrtPath: string): SourceTextBlob[] {
   const prgraphic = readZipEntry(readBoundedRegularFile(mogrtPath, MAX_TEMPLATE_BYTES), "project.prgraphic");
   if (!prgraphic) throw new Error("Template has no project.prgraphic");
-  const texts: string[] = [];
+  const blobs: SourceTextBlob[] = [];
   for (const match of prprojOf(prgraphic).xml.matchAll(SOURCE_TEXT_BLOB)) {
     const blob = decodeSourceText(match[2]);
-    if (blob) texts.push(blob.text);
+    if (blob) blobs.push(blob);
   }
-  return texts;
+  return blobs;
+}
+
+/** Text of every Source Text layer in a Premiere-built template, in document order. */
+export function readPremiereTitleText(mogrtPath: string): string[] {
+  return readSourceTextBlobs(mogrtPath).map((blob) => blob.text);
 }
 
 export function defaultTitleDir(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
@@ -262,10 +316,18 @@ export interface BakeCheck {
   actual: string | null;
 }
 
+export interface BakeStyleCheck {
+  field: BakedStyleField;
+  index: number;
+  expected: string | number;
+  actual: string | number | null;
+}
+
 export interface BakeResult {
   path: string;
   reused: boolean;
   checks: BakeCheck[];
+  styleChecks: BakeStyleCheck[];
 }
 
 function localizedDefault(value: unknown): string {
@@ -287,6 +349,8 @@ export interface BakeOptions {
    * has been edited, which is only a guess.
    */
   strictLayerMapping?: boolean;
+  /** Look written over the whole layer of every field that gets text. Other layers keep the template's look. */
+  style?: BakeStyle;
 }
 
 /**
@@ -307,7 +371,13 @@ export function bakePremiereTitle(
   const byName = new Map(entries.map((entry) => [entry.name, entry]));
   if (templateKind([...byName.keys()]) !== "premiere") throw new Error("Not a Premiere-built template (no project.prgraphic)");
 
-  const cacheKey = options.strictLayerMapping ? { namedFields: lines } : lines;
+  const style: BakeStyle = {};
+  for (const field of BAKED_STYLE_FIELDS) if (options.style?.[field] !== undefined) Object.assign(style, { [field]: options.style[field] });
+  if (style.fill_color !== undefined) style.fill_color = style.fill_color.toUpperCase();
+  const styledFields = BAKED_STYLE_FIELDS.filter((field) => style[field] !== undefined);
+  // Unstyled copies keep the key they always had, so cached titles stay usable.
+  const textKey = options.strictLayerMapping ? { namedFields: lines } : lines;
+  const cacheKey = styledFields.length ? { text: textKey, style } : textKey;
   const digest = createHash("sha256").update(readBoundedRegularFile(templatePath, MAX_TEMPLATE_BYTES)).update("\u0000").update(JSON.stringify(cacheKey)).digest("hex").slice(0, 16);
   const slug = (templatePath.split(/[\\/]/).pop() ?? "title").replace(/\.mogrt$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-");
   const outPath = join(outDir, `${slug}-${digest}.mogrt`);
@@ -356,16 +426,22 @@ export function bakePremiereTitle(
 
   // Each line must read back from the layer its own field was written to; a
   // match in some other layer does not count. Rewriting keeps layer order.
-  const verify = (): BakeCheck[] => {
-    const texts = readPremiereTitleText(outPath);
-    return lines.flatMap((expected, index) => expected === null ? [] : [{ index, expected, actual: texts[assignment[index]] ?? null }]);
+  const verify = (): Pick<BakeResult, "checks" | "styleChecks"> => {
+    const layers = readSourceTextBlobs(outPath);
+    const written = lines.flatMap((expected, index) => expected === null ? [] : [{ index, expected, layer: layers[assignment[index]] }]);
+    return {
+      checks: written.map(({ index, expected, layer }) => ({ index, expected, actual: layer?.text ?? null })),
+      styleChecks: styledFields.flatMap((field) => written.map(({ index, layer }) => ({
+        field, index, expected: style[field]!, actual: layer ? readStyle(layer.json, field) : null,
+      }))),
+    };
   };
   ensurePrivateBridgeDirectory(outDir);
   if (existsSync(outPath)) {
-    const checks = verify();
-    if (checks.every((check) => check.actual === check.expected)) {
+    const found = verify();
+    if ([...found.checks, ...found.styleChecks].every((check) => check.actual === check.expected)) {
       try { if (lstatSync(outPath).isFile()) { const now = new Date(); utimesSync(outPath, now, now); pruneTitleCache(outDir); } } catch { /* Keep the verified copy available when its timestamp cannot be refreshed. */ }
-      return { path: outPath, reused: true, checks };
+      return { path: outPath, reused: true, ...found };
     }
   }
 
@@ -380,6 +456,7 @@ export function bakePremiereTitle(
     } else {
       const json = structuredClone(entry.blob.json);
       json.mTextParam.mStyleSheet.mText = line;
+      applyStyle(json, style);
       rewritten += entry.open + encodeSourceText(json) + entry.close;
     }
     cursor = entry.end;
@@ -417,7 +494,7 @@ export function bakePremiereTitle(
     try { unlinkSync(staging); } catch { /* Preserve the original publication error. */ }
     throw error;
   }
-  const checks = verify();
+  const written = verify();
   pruneTitleCache(outDir);
-  return { path: outPath, reused: false, checks };
+  return { path: outPath, reused: false, ...written };
 }

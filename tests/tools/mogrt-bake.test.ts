@@ -255,3 +255,88 @@ describe("bakePremiereTitle with untouched fields", () => {
     expect(() => bakePremiereTitle(lowerThird, [null, null], outDir)).toThrow(/no text/i);
   });
 });
+
+describe("bakePremiereTitle styling", () => {
+  const outDir = join(workspace, "styled-out");
+  type Runs = Array<[number, unknown]>;
+  interface Look { font?: Runs; size?: Runs; fill?: Runs; visible?: Runs; align?: unknown }
+
+  function template(name: string, layers: Array<{ text: string } & Look>): string {
+    const path = join(workspace, `${name}.mogrt`);
+    const params = layers.map(({ text, font = [[0, "Lato-Thin"], [4, "Lato-Heavy"]], size = [[0, 60], [4, 38]], fill = [[0, 0xffffff]], visible = [[0, false]], align = 2 }) => {
+      const json = { mTextParam: { mAlignment: align, mStyleSheet: {
+        mFillColor: { mParamValues: fill }, mFillVisible: { mParamValues: visible }, mFontName: { mParamValues: font }, mFontSize: { mParamValues: size },
+        mText: text, mTracking: { mParamValues: [[0, 50]] },
+      } }, mVersion: 1 };
+      const body = Buffer.from(JSON.stringify(json), "utf16le");
+      const header = Buffer.alloc(8);
+      header.writeUInt32LE(body.length, 0);
+      return `<P><StartKeyframeValue Encoding="base64">${Buffer.concat([header, body]).toString("base64")}</StartKeyframeValue></P>`;
+    });
+    writeFileSync(path, writeZip([
+      { name: "definition.json", data: Buffer.from(JSON.stringify({ capsuleID: "c", clientControls: layers.map(({ text }) => ({ type: 6, uiName: loc("TextLayer"), value: loc(text) })) })) },
+      { name: "project.prgraphic", data: writeZip([{ name: "p.prproj", data: gzipSync(Buffer.from(`<X>${params.join("")}</X>`)) }]) },
+    ]));
+    return path;
+  }
+  function layers(path: string): any[] {
+    const prproj = readZipEntries(readZipEntry(readFileSync(path), "project.prgraphic")!)[0].data;
+    return [...gunzipSync(prproj).toString("utf8").matchAll(/base64">([^<]+)</g)].map((match) => {
+      const raw = Buffer.from(match[1], "base64");
+      return JSON.parse(raw.subarray(8, 8 + raw.readUInt32LE(0)).toString("utf16le")).mTextParam;
+    });
+  }
+
+  it("replaces mixed runs with one style over the whole line and keeps everything else", () => {
+    const result = bakePremiereTitle(template("mixed", [{ text: "Title" }]), ["Brand"], outDir, () => "n", { style: { font_family: "Metropolis-Bold", font_size: 110.5, fill_color: "#00325a", align: "right" } });
+    expect(result.styleChecks.every((check) => check.actual === check.expected)).toBe(true);
+    const [layer] = layers(result.path);
+    expect(layer.mAlignment).toBe(1);
+    expect(layer.mStyleSheet).toEqual({
+      mFillColor: { mParamValues: [[0, 0x00325a]] }, mFillVisible: { mParamValues: [[0, true]] }, mFontName: { mParamValues: [[0, "Metropolis-Bold"]] },
+      mFontSize: { mParamValues: [[0, 110.5]] }, mText: "Brand", mTracking: { mParamValues: [[0, 50]] },
+    });
+  });
+
+  it.each([["left", 0], ["right", 1], ["center", 2]] as const)("stores %s alignment as %i", (align, stored) => {
+    const result = bakePremiereTitle(template("aligned", [{ text: "Title" }]), ["Brand"], outDir, () => "n", { style: { align } });
+    expect(layers(result.path)[0].mAlignment).toBe(stored);
+    expect(result.styleChecks).toEqual([{ field: "align", index: 0, expected: align, actual: align }]);
+  });
+
+  it("styles only the lines that were given", () => {
+    const result = bakePremiereTitle(template("two", [{ text: "Role" }, { text: "Name" }]), [null, "Ada"], outDir, () => "n", { style: { font_size: 90 } });
+    expect(layers(result.path).map((layer) => layer.mStyleSheet.mFontSize.mParamValues)).toEqual([[[0, 60], [4, 38]], [[0, 90]]]);
+    expect(result.styleChecks).toEqual([{ field: "font_size", index: 1, expected: 90, actual: 90 }]);
+  });
+
+  it("keeps one file per look, reuses it, and leaves unstyled copies under their old name", () => {
+    const path = template("cached", [{ text: "Title" }]);
+    const bake = (style?: Record<string, unknown>) => bakePremiereTitle(path, ["Brand"], outDir, () => "n", style ? { style } : {});
+    const plain = bake(), navy = bake({ fill_color: "#00325a" }), yellow = bake({ fill_color: "#FDC82F" });
+    expect(new Set([plain.path, navy.path, yellow.path]).size).toBe(3);
+    expect(bake({ fill_color: "#00325A" })).toMatchObject({ path: navy.path, reused: true });
+    expect(bake({ position: { x: 0.5, y: 0.5 } })).toMatchObject({ path: plain.path, reused: true, styleChecks: [] });
+  });
+
+  it("rewrites a cached copy whose text is right but whose look is not", () => {
+    const path = template("stale", [{ text: "Title" }]);
+    const plain = bakePremiereTitle(path, ["Brand"], outDir);
+    const styled = bakePremiereTitle(path, ["Brand"], outDir, () => "n", { style: { font_size: 90 } });
+    writeFileSync(styled.path, readFileSync(plain.path));
+    const again = bakePremiereTitle(path, ["Brand"], outDir, () => "n", { style: { font_size: 90 } });
+    expect(again).toMatchObject({ path: styled.path, reused: false, styleChecks: [{ actual: 90 }] });
+  });
+
+  it.each([
+    ["font_family", { font: [] as Runs }, { font_family: "Metropolis-Bold" }],
+    ["font_size", { size: [[0, "60"]] as Runs }, { font_size: 90 }],
+    ["fill_color", { fill: [[0, { r: 1 }]] as Runs }, { fill_color: "#00325A" }],
+    ["fill_color", { visible: [] as Runs }, { fill_color: "#00325A" }],
+    ["align", { align: "center" }, { align: "left" as const }],
+  ])("refuses %s when the layer stores it in an unknown form, and writes no file", (field, look, style) => {
+    const target = join(workspace, "refused-out");
+    expect(() => bakePremiereTitle(template("odd", [{ text: "Title", ...look }]), ["Brand"], target, () => "n", { style })).toThrow(`does not store ${field} in a known form`);
+    expect(readdirSync(target)).toEqual([]);
+  });
+});

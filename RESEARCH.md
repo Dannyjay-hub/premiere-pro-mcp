@@ -604,12 +604,17 @@ it does not invent a private Source Text color encoding. The existing
 is the center); title position writes that intrinsic whole-graphic point and
 compares both stored components. It does not move internal text anchors.
 
-`mogrt-bake.ts` preserves Premiere-authored Source Text JSON, including opaque
-style structures; it only has a tested text-baking contract. It is not extended
-to guess font runs, fill encodings or alignment enums. Live font/fill styling
-on those templates and every `align` request are refused before bake/import.
-Tracking is unsupported. No CEP 26.5.2 compatibility or font-rendering claim
-is established by these fake-host tests. Templates with suitable exposed
+`mogrt-bake.ts` writes font, size, fill colour and alignment into the Source
+Text JSON of Premiere-authored templates and keeps every other style structure.
+All 60 such templates shipped with 26.5.2 store them the same way: `mFontName`,
+`mFontSize` and `mFillColor` as runs of `[first character, value]`, the colour
+as 0xRRGGBB, and `mAlignment` as 0 left, 1 right, 2 center. Rendered frames on
+26.5.2 (macOS, 2027-01-01) matched the requested font, size, colour and side,
+also after save and reopen. A name that is not the PostScript name of an
+installed font rendered in a substitute without an error. A layer that stores a
+value in another form is refused before import, and so is `align` on After
+Effects-authored templates. Tracking is unsupported. For After Effects-authored
+templates no font-rendering claim is established by the fake-host tests. Templates with suitable exposed
 controls and matching fonts still require an operator-run scratch scenario,
 save/reopen and rendered review. No undocumented fallback or external editor
 is invoked.

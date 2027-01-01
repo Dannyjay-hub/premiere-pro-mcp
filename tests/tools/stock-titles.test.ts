@@ -584,6 +584,58 @@ describe("add_title with a Premiere-built template", () => {
     }
   });
 
+  describe("styling", () => {
+    const run = (value: unknown) => ({ mParamValues: [[0, value]] });
+    const styledPath = join(workspace, "Styled Native.mogrt");
+    const json = { mTextParam: { mAlignment: 2, mStyleSheet: { mFillColor: run(0xffffff), mFillVisible: run(true), mFontName: run("MyriadPro-Regular"), mFontSize: run(100), mText: "Your Title Here" } }, mVersion: 1 };
+    const body = Buffer.from(JSON.stringify(json), "utf16le");
+    const header = Buffer.alloc(8);
+    header.writeUInt32LE(body.length, 0);
+    writeFileSync(styledPath, writeZip([
+      { name: "definition.json", data: Buffer.from(JSON.stringify({ capsuleID: "c", clientControls: [{ type: 6, uiName: loc("TextLayer"), value: loc("Your Title Here") }] })) },
+      { name: "project.prgraphic", data: writeZip([{ name: "p.prproj", data: gzipSync(Buffer.from(`<X><StartKeyframeValue Encoding="base64">${Buffer.concat([header, body]).toString("base64")}</StartKeyframeValue></X>`)) }]) },
+    ]));
+    const styledTools = getStockTitleTools(bridgeOptions, () => [{ ...nativeCatalog[0], name: "Styled Native", path: styledPath }]);
+    const add = async (style: Record<string, unknown>, tools = styledTools, template = "Styled Native") => {
+      vi.stubEnv("PREMIERE_MCP_TITLE_DIR", join(workspace, "baked-styled"));
+      try { return await tools.add_title.handler({ text: "Brand", template, duration_seconds: 3, ...style } as never) as TitleResult; }
+      finally { vi.unstubAllEnvs(); }
+    };
+
+    it("writes font, size, colour and alignment into the imported copy and warns about font substitution", async () => {
+      hostWith({ noMgt: true });
+      const result = await add({ font_family: "Metropolis-Bold", font_size: 140, fill_color: "#fdc82f", align: "left" });
+      expect(result.success).toBe(true);
+      expect(result.data.outcome).toBe("template_verified");
+      expect(result.data.styleChecks).toEqual([
+        { field: "font_family", index: 0, expected: "Metropolis-Bold", actual: "Metropolis-Bold", status: "template_verified" },
+        { field: "font_size", index: 0, expected: 140, actual: 140, status: "template_verified" },
+        { field: "fill_color", index: 0, expected: "#FDC82F", actual: "#FDC82F", status: "template_verified" },
+        { field: "align", index: 0, expected: "left", actual: "left", status: "template_verified" },
+      ]);
+      expect(result.data.warnings).toEqual([expect.stringMatching(/substitute font.*"Metropolis-Bold".*export_frame/)]);
+      expect(result.data.note).toContain("the text and its style were verified");
+      expect(mockedSendCommand.mock.calls[0][0]).not.toContain("__titleFont(titleStyleProps");
+      expect(mockedSendCommand.mock.calls[0][0]).not.toContain("__titleColor(mgtComp");
+    });
+
+    it("keeps position as the only style written on the placed clip", async () => {
+      hostWith({ noMgt: true });
+      const result = await add({ font_size: 90, position: { x: 0.5, y: 0.25 } });
+      expect(mockedSendCommand.mock.calls[0][0]).toContain("__titlePosition(clip, [0.5,0.25]");
+      expect(result.data.styleChecks.map((check: { field: string; status: string }) => [check.field, check.status])).toEqual([
+        ["font_size", "template_verified"], ["position", "committed_unverified"],
+      ]);
+      expect(result.data.outcome).toBe("committed_unverified");
+    });
+
+    it("refuses before touching Premiere when the template does not store the style", async () => {
+      const result = await add({ font_size: 90 }, nativeTools, "Native Title");
+      expect(result).toMatchObject({ success: false, error: expect.stringMatching(/does not store font_size in a known form.*No change was made/) });
+      expect(mockedSendCommand).not.toHaveBeenCalled();
+    });
+  });
+
   it("fails before touching Premiere when the template cannot be prepared", async () => {
     const broken: StockTitleTemplate[] = [{ ...nativeCatalog[0], path: join(workspace, "missing.mogrt") }];
     const result = await getStockTitleTools(bridgeOptions, () => broken).add_title.handler({ text: "x", template: "Native Title" }) as TitleResult;
