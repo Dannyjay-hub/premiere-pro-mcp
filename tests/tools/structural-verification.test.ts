@@ -784,7 +784,7 @@ describe("overwrite_clip verification", () => {
     const script = mockedSendCommand.mock.calls.at(-1)[0];
 
     expect(script).toContain("clip.projectItem ? String(clip.projectItem.nodeId)");
-    expect(script).toContain("Math.abs(actualStartTicks - (wantedStartTicks + offsetTicks)) <= frameTicks");
+    expect(script).toContain("Math.abs(actualStartTicks - (wantedStartTicks + offsetTicks)) > frameTicks");
     expect(script).toContain("if (!videoPlaced && !audioPlaced)");
     expect(script).toContain("missingVideo = videoReceives && !videoPlaced");
     expect(script).toContain("produced no verifiable new placement");

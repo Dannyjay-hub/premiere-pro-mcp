@@ -313,7 +313,7 @@ export function getCompetitorGapTools(
                   isFinite(finalStartTicks) && isFinite(finalEndTicks) &&
                   Math.abs(finalStartTicks - component.startTicks) <= __TICK_MATCH_TOL &&
                   Math.abs(finalEndTicks - component.endTicks) <= __TICK_MATCH_TOL;
-                if(componentVerified&&snapshot.sourceRange){try{var sourceIn=Number(finalClip.inPoint.ticks),sourceOut=Number(finalClip.outPoint.ticks),half=Number(seq.timebase)/2;componentVerified=isFinite(sourceIn)&&isFinite(sourceOut)&&Math.abs(sourceIn-Number(snapshot.sourceRange.requested.inTicks))<=half&&Math.abs(sourceOut-Number(snapshot.sourceRange.requested.outTicks))<=half;}catch(sourceRangeError){componentVerified=false;}}
+                if(componentVerified&&snapshot.sourceRange){try{var sourceIn=Number(finalClip.inPoint.ticks),sourceOut=Number(finalClip.outPoint.ticks),half=Number(seq.timebase)/2,placedRange=snapshot.sourceRange.applied||snapshot.sourceRange.requested;componentVerified=isFinite(sourceIn)&&isFinite(sourceOut)&&Math.abs(sourceIn-Number(placedRange.inTicks))<=half&&Math.abs(sourceOut-Number(placedRange.outTicks))<=half;}catch(sourceRangeError){componentVerified=false;}}
                 if (!componentVerified) allVerified = false;
                 else if (component.type === "video") verifiedVideo = true;
                 else if (component.type === "audio") verifiedAudio = true;

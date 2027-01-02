@@ -57,13 +57,17 @@ export async function sourceRangeMediaEndError(
     return __result({ paths: paths, ids: ids });
   `);
   const reply = await sendCommand(script, bridgeOptions);
-  const data = (reply as { success?: boolean; data?: { paths?: unknown; ids?: unknown } } | undefined);
+  const data = (reply as { success?: boolean; error?: unknown; data?: { paths?: unknown; ids?: unknown } } | undefined);
   const paths = data?.data?.paths, ids = data?.data?.ids;
   // A failed or short reply cannot show the media end; skipping the check would
   // let Premiere place a blank tail that reads back as requested.
   const complete = (value: unknown): value is string[] =>
     Array.isArray(value) && value.length === ranged.length && value.every((entry) => typeof entry === "string");
   if (data?.success !== true || !complete(paths) || !complete(ids)) {
+    // While editing is locked, the item is not at fault: say how to unlock it.
+    if (data?.success !== true && typeof data?.error === "string" && data.error.includes("HOST_RECOVERY_REQUIRED")) {
+      return `${data.error} Nothing was placed.`;
+    }
     return "Source media inspection failed. Nothing was placed. Inspect the requested items before retrying.";
   }
   if (inspected) for (let index = 0; index < ranged.length; index++) inspected.push({ nodeId: ids[index], mediaPath: paths[index] });
