@@ -42,7 +42,7 @@ function otioRate(value: unknown): RationalRate {
   const [whole, fraction = ""] = spelling.split(".");
   return rate({ numerator: Number(whole + fraction), denominator: 10 ** fraction.length });
 }
-function rationalTime(value: unknown, label: string) {
+export function rationalTime(value: unknown, label: string) {
   const node = record(value, label);
   schema(node, ["RationalTime.1"], label);
   if (typeof node.value !== "number" || !Number.isFinite(node.value) || Math.abs(node.value) > Number.MAX_SAFE_INTEGER || !/^-?\d+(\.\d{1,6})?$/.test(String(node.value))) throw new Error(`${label}.value must be a bounded plain frame/sample count with at most six fractional digits`);
@@ -174,3 +174,5 @@ export function snapshotToOtio(input: unknown): string {
   });
   return JSON.stringify({ OTIO_SCHEMA: "Timeline.1", name: name(snapshot.name, "snapshot name"), global_start_time: time(snapshot.global_start_ticks, frameRate), tracks: { OTIO_SCHEMA: "Stack.1", name: "tracks", children: tracks, source_range: null, metadata: {}, effects: [], markers: [] }, metadata: {} }, null, 2) + "\n";
 }
+
+export { divide };

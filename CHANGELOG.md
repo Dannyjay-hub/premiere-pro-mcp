@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `map_edit_ranges_to_source` finds where a part of a finished edit comes from in the original recording. Give it the timeline XML an editor or remote recorder exported (Final Cut Pro 7 XML, flat FCPXML or OTIO) and the times or transcript words in the edit. It returns the matching times in the raw file, split at every cut, and reports what the edit removed. It only reads the file and never changes Premiere.
 - `add_title` can set the font, size, colour and alignment of titles built on Premiere's own templates, such as Basic Title and the lower thirds. Before, it refused these, so a title in a brand font needed an image made elsewhere. The style covers the whole of every line given and is written into the same template copy as the text, then read back from it. A template that stores a style in an unknown form is refused before anything changes in Premiere. Checked live on 26.5.2, including save and reopen. Premiere shows a substitute for a font it cannot find, so the result asks for a look at `export_frame` when a font is set.
 
 ### Fixed

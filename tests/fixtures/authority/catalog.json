@@ -5540,5 +5540,12 @@
     "required": [
       "edit"
     ]
+  },
+  {
+    "tool": "map_edit_ranges_to_source",
+    "args": {},
+    "required": [
+      "filesystem"
+    ]
   }
 ]

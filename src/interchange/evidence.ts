@@ -12,7 +12,12 @@ export const INTERCHANGE_FEATURES = ["linear_timing", "nests", "effects", "links
 type Feature = typeof INTERCHANGE_FEATURES[number];
 
 /** Minimal bounded XML well-formedness gate; never resolves DTDs or entities. */
-function validateXmlStructure(contents: string) {
+export interface XmlStructureObserver {
+  text(value: string, literal: boolean): void;
+  open(name: string, attributes: string, selfClosing: boolean): void;
+  close(name: string): void;
+}
+export function validateXmlStructure(contents: string, observer?: XmlStructureObserver, maxElements = 20_000) {
   const stack: string[] = [];
   let root: string | null = null, position = 0, nodes = 0, doctypes = 0;
   const tokens = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?(?:[^?]|\?(?!>))*\?>|<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
@@ -26,23 +31,24 @@ function validateXmlStructure(contents: string) {
   function text(value: string) {
     if (value.includes("<") || value.includes("]]>") || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value) || (!stack.length && value.trim())) throw new Error("Malformed XML text or multiple root elements");
     entities(value);
+    if (stack.length) observer?.text(value, false);
   }
   for (const match of contents.matchAll(tokens)) {
     text(contents.slice(position, match.index)); position = match.index! + match[0].length;
     const token = match[0];
     if (token.startsWith("<!--")) { if (token.slice(4, -3).includes("--")) throw new Error("Malformed XML comment"); continue; }
     if (token.startsWith("<?")) { if (/^<\?xml\s/i.test(token) && root) throw new Error("XML declaration must precede root"); continue; }
-    if (token.startsWith("<![CDATA[")) { if (!stack.length) throw new Error("CDATA outside XML root"); continue; }
+    if (token.startsWith("<![CDATA[")) { if (!stack.length) throw new Error("CDATA outside XML root"); observer?.text(token.slice(9, -3), true); continue; }
     if (/^<!DOCTYPE\s/i.test(token)) {
       if (root || ++doctypes > 1 || /[\[\]]/.test(token)) throw new Error("XML internal/duplicate DTD/entity declarations are unsupported");
       continue;
     }
     if (token.startsWith("<!")) throw new Error("Unsupported XML declaration");
     const closing = /^<\/([A-Za-z_][\w:.-]*)\s*>$/.exec(token);
-    if (closing) { if (stack.pop() !== closing[1]) throw new Error("XML close tag mismatches open tag"); continue; }
+    if (closing) { if (stack.pop() !== closing[1]) throw new Error("XML close tag mismatches open tag"); observer?.close(closing[1]); continue; }
     const opening = /^<([A-Za-z_][\w:.-]*)([\s\S]*?)(\/?)>$/.exec(token);
     if (!opening) throw new Error("Malformed XML tag");
-    if (++nodes > 20_000 || stack.length >= 64) throw new Error("XML exceeds 20,000 elements or 64 nesting levels");
+    if (++nodes > maxElements || stack.length >= 64) throw new Error(`XML exceeds ${maxElements.toLocaleString("en-US")} elements or 64 nesting levels`);
     const attributeBody = opening[2], attributes = /\s+([A-Za-z_][\w:.-]*)\s*=\s*(?:"[^"]*"|'[^']*')/g;
     let remainder = attributeBody, attributeCount = 0;
     const seenAttributes = new Set<string>();
@@ -55,6 +61,7 @@ function validateXmlStructure(contents: string) {
     }
     if (remainder.trim()) throw new Error("Malformed XML attributes");
     if (!stack.length) { if (root) throw new Error("Multiple XML root elements"); root = opening[1]; }
+    observer?.open(opening[1], attributeBody, !!opening[3]);
     if (!opening[3]) stack.push(opening[1]);
   }
   text(contents.slice(position));

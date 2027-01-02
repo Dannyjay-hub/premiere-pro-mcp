@@ -57,6 +57,7 @@ export interface ToolOperationalCapability {
 
 const LOCAL_TOOLS = new Set([
   "set_session_guard",
+  "map_edit_ranges_to_source",
   "get_capabilities",
   "create_editorial_context_pack",
   "create_editorial_plan",
