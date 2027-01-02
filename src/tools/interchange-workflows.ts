@@ -1,5 +1,6 @@
 import type { BridgeOptions } from "../bridge/file-bridge.js";
 import { RATE_PARAMETER } from "../ai/exact-time.js";
+import { mapEditRanges, validateMappingInput, type MapRangesArgs } from "../interchange/source-mapping.js";
 import { readBoundedInterchange, writeNewInterchange } from "../interchange/bounded-file.js";
 import { buildAle, buildReviewMarkerExport, previewFacilityMetadataIntake } from "../interchange/facility.js";
 import { inspectInterchangeArtifact, interchangeLossReport, planAudioPostTurnover, type InterchangeFormat } from "../interchange/evidence.js";
@@ -19,6 +20,39 @@ async function result(operation: () => unknown) {
 
 export function getInterchangeWorkflowTools(_bridgeOptions: BridgeOptions) {
   return {
+    map_edit_ranges_to_source: {
+      description: "Map edited-timeline ranges or word timestamps to exact raw-media ranges from bounded FCP7 xmeml, flat FCPXML or linear OTIO. Splits at cuts, reports omitted source intervals/gaps/other media and requested/applied frame boundaries. No host calls or referenced-media reads. Refuses unsupported retimes/transitions/nests; review producer frame-unit and media-origin assumptions before editing.",
+      operationalCapability: { backend: "local" as const, backends: ["local" as const], status: "supported" as const, authority: "filesystem" as const, minimumPremiereVersion: null, verificationBoundary: "local_filesystem" as const, hostVerificationRequired: false, notes: ["Declared linear interchange timing only; no media recognition or host identity proof."] },
+      annotations: readAnnotations,
+      parameters: {
+        type: "object", additionalProperties: false, required: ["path", "source_media"], properties: {
+          path: pathSchema,
+          source_media: text("Exact absolute media path/file URL or XML asset ID. Basenames never guess a source; referenced files are not opened.", 4096),
+          ranges: { type: "array", minItems: 1, maxItems: 2000, description: "Edit-relative ranges, exclusive ends. Supply this or words.", items: object("One edit-time range", {
+            id: text("Optional caller label retained with the mapping.", 128),
+            start_seconds: { anyOf: [{ type: "number", minimum: 0, maximum: 604800 }, { type: "string", maxLength: 40 }], description: "Start seconds from edit zero; plain decimals preserve exact spelling." },
+            end_seconds: { anyOf: [{ type: "number", minimum: 0, maximum: 604800 }, { type: "string", maxLength: 40 }], description: "Exclusive end seconds after start." },
+          }, ["start_seconds", "end_seconds"]) },
+          words: { type: "array", minItems: 1, maxItems: 2000, description: "Word timestamps from the edited program; supply this or ranges.", items: object("One word timestamp", {
+            id: text("Optional caller label.", 128), word: text("Word text retained as a label only; no matching heuristic.", 256),
+            start: { anyOf: [{ type: "number", minimum: 0, maximum: 604800 }, { type: "string", maxLength: 40 }], description: "Word start seconds relative to edit zero." },
+            end: { anyOf: [{ type: "number", minimum: 0, maximum: 604800 }, { type: "string", maxLength: 40 }], description: "Exclusive word end seconds." },
+          }, ["word", "start", "end"]) },
+          sequence_index: { type: "integer", minimum: 0, maximum: 2000, description: "Zero-based offline sequence index. Required when XML contains multiple top-level sequences; this is not a Premiere ID." },
+          track_type: { type: "string", enum: ["video", "audio"], description: "FCP7/OTIO track family, default video. FCPXML supports the primary spine only." },
+          track_index: { type: "integer", minimum: 0, maximum: 2000, description: "Zero-based track index in that family, default zero." },
+          fcp7_source_frame_units: { type: "string", enum: ["sequence", "source"], description: "FCP7 In/Out count units: sequence by default, following Apple's mixed-rate specification; source is an explicit producer-specific override. Native source rate remains the output snap grid." },
+          assume_otio_zero_origin: { type: "boolean", description: "Explicitly assume raw media starts at zero if OTIO available_range is absent (default false). The assumption is flagged; otherwise missing origin refuses." },
+          range_offset: { type: "integer", minimum: 0, maximum: 2000, description: "Offset into supplied ranges/words, default zero." },
+          range_limit: { type: "integer", minimum: 1, maximum: 200, description: "Maximum input ranges on this page, default 50. Output also caps 1,000 segments / 200,000 characters; reduce the limit if exceeded." },
+        },
+      },
+      handler: async (args: MapRangesArgs) => result(() => {
+        validateMappingInput(args);
+        const file = readBoundedInterchange(args.path);
+        return { ...mapEditRanges(file.contents, args), artifact: { path: file.path, bytes: file.bytes, sha256: file.sha256 } };
+      }),
+    },
     inspect_otio_interchange: {
       description: "Parse a bounded local OTIO Timeline.1 into exact-tick offline tracks/clips/gaps/transitions. Reports missing media, opaque nests/effects/metadata and unsupported timing. Synthetic IDs never authorize Premiere writes; this tool never imports a project.",
       parameters: object("OTIO inspection", { path: pathSchema }), annotations: readAnnotations,

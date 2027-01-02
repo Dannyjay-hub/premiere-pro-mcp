@@ -10,11 +10,11 @@ source catalog may include unreleased actions.
 
 | Surface | Count | Availability |
 | --- | ---: | --- |
-| Registered core actions | 457 | CEP/local server catalog; host and authority checks still apply |
-| Default-profile core actions | 455 | Advertised with `inspect,edit,export,filesystem` |
+| Registered core actions | 458 | CEP/local server catalog; host and authority checks still apply |
+| Default-profile core actions | 456 | Advertised with `inspect,edit,export,filesystem` |
 | Restricted core actions | 2 | Require explicit `unsafe-script` authority |
 | Authenticated UXP additions | 98 | Advertised only while a compatible authenticated UXP panel is connected |
-| Default profile with UXP | 553 | 455 core plus 98 UXP tools |
+| Default profile with UXP | 554 | 456 core plus 98 UXP tools |
 
 ## How to read support
 
@@ -286,6 +286,7 @@ operation” when the tool has no enum-based mode.
 | `manage_media_watch` | Default profile | `start`, `status`, `scan`, `stop` | Start, inspect, rescan, or stop one session-scoped local media-folder monitor. It records bounded file-change signals and never imports media automatically. |
 | `manage_project_context` | Default profile | `capture`, `enrich`, `import_evidence`, `status`, `clear` | Capture, enrich, import revision-bound editorial evidence, inspect, or clear a durable local Premiere project-context index. Capture stores bounded active-sequence/source metadata; local enrichment and evidence import add caller-approved transcripts, speaker labels, shots, audio observations, notes, or opaque frame references without re-analyzing media. Never include secrets or unrelated customer data. |
 | `manage_proxies` | Default profile | `create`, `attach`, `toggle` | Create or attach proxies for a project item, or set Premiere's proxy display. 'toggle' is application-wide, not per item: it changes app.getEnableProxies()/setEnableProxies() for every sequence and monitor, and item_id is only checked to exist. Pass enabled: true or false to set a known state; omitting enabled flips the current state, so two calls undo each other. The result reports previousEnabled and proxiesEnabled read back from Premiere. Note: 'create' only requests a proxy encode from Adobe Media Encoder and returns an unverified handoff. Independently verify the AME queue or output file before calling this tool again with action 'attach' and proxy_path set to the output_path you passed here. Optional start_batch requests processing of every ready AME queue job, including unrelated jobs. There is no single-call create-and-attach in Premiere's ExtendScript API. |
+| `map_edit_ranges_to_source` | Default profile | `track_type`: `video`, `audio`; `fcp7_source_frame_units`: `sequence`, `source` | Map edited-timeline ranges or word timestamps to exact raw-media ranges from bounded FCP7 xmeml, flat FCPXML or linear OTIO. Splits at cuts, reports omitted source intervals/gaps/other media and requested/applied frame boundaries. No host calls or referenced-media reads. Refuses unsupported retimes/transitions/nests; review producer frame-unit and media-origin assumptions before editing. |
 | `map_keyframe_time_domain` | Default profile | `domain`: `source`, `clip_relative`, `sequence` | Translate source, clip-relative and sequence ticks from an inspected snapshot. Warns outside visible range; refuses nested, reverse or retimed clips until a measured mapping exists. No keyframe write or rendering claim. |
 | `map_source_ranges_to_timeline` | Default profile | `track_type`: `video`, `audio` | Read-only mapping from source-media time ranges to placements on one sequence track. Reads the selected track once, maps only normal-speed forward clips, reports source portions not present on the track as unplaced, and returns bounded pages. This inspects timeline placement; it does not prove rendered or audible content. |
 | `map_word_timeline_occurrences` | Default profile | Single operation | Map revision-bound transcript words to every forward1x source placement, with occurrence IDs and exact snapshot placement ticks. Refuses missing pages, nonlinear retiming, reverse and ambiguous nests. |

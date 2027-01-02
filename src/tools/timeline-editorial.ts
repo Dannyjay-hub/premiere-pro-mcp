@@ -258,3 +258,5 @@ export function stackedCameraApplyScript(snapshot: TimelineSnapshot, plan: Retur
     return __result(disabledReceipt({outcome:"verified",verified:true,sequenceId:String(copy.sequenceID),originalSequenceId:String(original.sequenceID),appliedClipIds:applied,masterAudioPreserved:true,nativeMulticam:false,verificationScope:"Exact structural readback; playback and audible synchronization not verified"}));
   `);
 }
+
+export { frameToTicks, ticksToFrame, secondsToTicks, ticks, rate, PREMIERE_TICKS_PER_SECOND, RATE_PARAMETER, type RationalRate };

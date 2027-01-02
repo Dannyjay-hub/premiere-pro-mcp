@@ -25,6 +25,8 @@ export function buildPremiereInstructions(registeredTools: ReadonlySet<string>):
     "Approve scene candidates before binding exact saved-project/source identity and physical duration. Create reviewed source markers or audio-inclusive subclips; never turn flashes, pans or detector guesses into automatic cuts.");
   route(["export_and_verify", "verify_temporal_render_artifact"],
     "Export to a new destination with a reviewed preset and delivery contract. Treat artifact hash/conformance, decoded temporal frame/audio checks, still-image review and native completion events as separate evidence. Temporal verification requires actual decoded frames at multiple times and an explicit measured oracle.");
+  route(["map_edit_ranges_to_source"],
+    "Map edited transcript ranges only through explicit interchange timing. Review track, producer frame units, origin assumptions, cut splits and requested/applied boundaries. Gaps and removed source material are flags, never permission to fill or delete content; offline IDs never authorize native edits.");
   route(["inspect_otio_interchange", "inspect_interchange_loss_report", "preview_facility_metadata_intake"],
     "Review bounded OTIO/XML support and per-feature loss before native interchange. ALE intake returns proposals for named metadata fields; route separately through bounded field-level tools with readback, preserving sensitive-field omissions. FCP 7 xmeml and modern FCPXML are different formats.");
   route(["start_local_analysis_job", "cancel_workflow_job"],

@@ -139,6 +139,7 @@ const INSPECT_TOOL_NAMES = new Set([
 // changes nothing in Premiere, so classifying it as "edit" would overstate what
 // it does; filesystem is the authority it actually needs.
 const FILESYSTEM_TOOL_NAMES = new Set([
+  "map_edit_ranges_to_source",
   "preview_mogrt_recipe",
   "verify_mogrt_artifact",
   "apply_lut",
@@ -256,6 +257,7 @@ const TOOL_CAPABILITY_REQUIREMENTS: Readonly<Record<string, readonly Capability[
   export_and_verify: ["inspect", "edit", "export", "filesystem"],
   inspect_rendered_video_scopes: ["inspect", "filesystem"],
   build_edit_review_evidence: ["inspect", "filesystem"],
+  map_edit_ranges_to_source: ["filesystem"],
   inspect_otio_interchange: ["inspect", "filesystem"],
   inspect_interchange_artifact: ["inspect", "filesystem"],
   inspect_interchange_loss_report: ["inspect", "filesystem"],
