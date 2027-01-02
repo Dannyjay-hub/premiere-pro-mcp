@@ -8,6 +8,19 @@ export interface MapRangesArgs extends SourceMapOptions {
 interface InputRange { id: string; text?: string; start: bigint; end: bigint }
 const snapshot = (start: bigint, end: bigint) => ({ start_ticks: start.toString(), end_ticks: end.toString(), start_seconds: Number(start) / Number(TPS), end_seconds: Number(end) / Number(TPS), end_policy: "exclusive" });
 const snap = (value: bigint, frameRate: RationalRate) => ticks(frameToTicks(ticksToFrame(value.toString(), frameRate), frameRate));
+// Premiere shows the source frame a time falls inside, not the nearest one
+// (live 26.5.2: 108 of 108 sampled frames across 25, 23.976, 29.97 and 50 fps
+// clips in 25, 23.976 and 29.97 sequences). Two ticks absorb rounded clocks.
+function shownFrame(value: bigint, { numerator, denominator }: RationalRate): bigint {
+  return (value + 2n) * BigInt(numerator) / (BigInt(denominator) * TPS);
+}
+/** Raw frames shown in [start, end). A frame held across the end still counts. */
+function shownSource(start: bigint, end: bigint, editFrame: bigint, sourceRate: RationalRate): [bigint, bigint] {
+  const at = (frame: bigint) => ticks(frameToTicks(frame.toString(), sourceRate));
+  const first = shownFrame(start, sourceRate), last = shownFrame(end - editFrame > start ? end - editFrame : start, sourceRate);
+  const next = shownFrame(end, sourceRate);
+  return [at(first), at(next > last ? next : last + 1n)];
+}
 function inputSeconds(value: unknown): bigint {
   if (typeof value !== "number" && typeof value !== "string") throw new Error("Range times require numeric or plain decimal seconds");
   const result = ticks(secondsToTicks(value));
@@ -41,6 +54,7 @@ export function mapEditRanges(contents: string, args: MapRangesArgs) {
   const matching = timeline.spans.filter(span => targetMatches(span, args.source_media));
   if (!matching.length) throw new Error("Target media is absent on the selected sequence/track; use its exact file path/URL or XML asset ID, never a basename guess");
   if (new Set(matching.map(span => `${span.sourceRate.numerator}/${span.sourceRate.denominator}`)).size > 1) throw new Error("Target media has conflicting declared clocks; select an exact asset ID or review interpretations");
+  const editFrame = ticks(frameToTicks("1", timeline.frameRate));
   const offset = args.range_offset ?? 0, limit = args.range_limit ?? 50;
   if (offset > ranges.length) throw new Error("range_offset exceeds the input range count");
   let count = 0;
@@ -61,10 +75,7 @@ export function mapEditRanges(contents: string, args: MapRangesArgs) {
         unmapped.push({ reason: "different_source", edit: snapshot(a, b) });
       } else {
         const sourceStart = span.sourceStart + a - span.start, sourceEnd = span.sourceStart + b - span.start;
-        const appliedStart = snap(sourceStart, span.sourceRate), appliedEnd = snap(sourceEnd, span.sourceRate);
-        if (appliedEnd <= appliedStart) {
-          flags.add("collapsed_on_source_grid"); unmapped.push({ reason: "collapsed_on_source_grid", edit: snapshot(a, b) }); cursor = b; continue;
-        }
+        const [appliedStart, appliedEnd] = shownSource(sourceStart, sourceEnd, editFrame, span.sourceRate);
         const segmentFlags = [...span.flags];
         if (sourceStart !== appliedStart || sourceEnd !== appliedEnd) segmentFlags.push("source_frame_snapped");
         const previous = segments.at(-1);

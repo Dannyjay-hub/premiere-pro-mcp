@@ -162,10 +162,28 @@ describe("local boundary, validation and XML safety", () => {
   });
 });
 
-it("keeps source-grid collapses as unmapped rows rather than inventing a frame", () => {
+it("keeps the source frame on screen when a range is shorter than one source frame", () => {
   const xml = document(clip("a", 0, 25, 0, 25, file("raw", source, 1)));
   const row = mapEditRanges(xml, args(0, 0.04)).ranges[0];
-  expect(row).toMatchObject({ fully_mapped: false, segments: [], unmapped: [{ reason: "collapsed_on_source_grid" }] });
+  expect(row).toMatchObject({ fully_mapped: true, segments: [{ applied_source: { start_seconds: 0, end_seconds: 1 }, requested_source: { end_seconds: 0.04 } }] });
+});
+// Frame numbers read from pictures Premiere 26.5.2 exported for these clips.
+// A time inside a source frame shows that frame; the nearest one is often the next.
+it.each([
+  ["23.976 in 25", 24, true, 25, false, 75, [[0, 71], [1, 72], [25, 95], [49, 118]]],
+  ["29.97 in 25", 30, true, 25, false, 75, [[0, 89], [1, 91], [25, 119], [49, 148]]],
+  ["23.976 in 29.97", 24, true, 30, true, 90, [[0, 72], [1, 72], [30, 96], [59, 119]]],
+  ["50 in 29.97", 50, false, 30, true, 120, [[0, 200], [1, 201], [30, 250], [59, 298]]],
+] as const)("maps %s to the source frame Premiere shows", (_name, base, ntsc, editBase, editNtsc, inside, samples) => {
+  const clock = (value: number, drop: boolean) => drop ? value * 1000 / 1001 : value;
+  const media = file("raw", source, base).replace(rate(base), rate(base, ntsc));
+  const xml = document(clip("a", 0, 60, inside, inside + 60, media), editBase, editNtsc);
+  for (const [frame, shown] of samples) {
+    const edit = clock(editBase, editNtsc), raw = clock(base, ntsc);
+    const [segment] = mapEditRanges(xml, args(Number((frame / edit).toFixed(9)), Number(((frame + 1) / edit).toFixed(9)))).ranges[0].segments;
+    expect(Math.round(segment.applied_source.start_seconds * raw)).toBe(shown);
+    expect(Math.round(segment.applied_source.end_seconds * raw)).toBeGreaterThan(shown);
+  }
 });
 it("refuses conflicting file declarations and target clocks", () => {
   const conflicting = document(clip("a", 0, 50, 250, 300, file()) + clip("b", 50, 100, 500, 550, file("raw", other)));
