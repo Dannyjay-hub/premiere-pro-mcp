@@ -176,6 +176,11 @@ function __itemAudioSampleRate(item) {
       var match = /^\\s*([0-9]+(?:\\.[0-9]+)?)\\s*Hz\\s*$/i.exec(value);
       var hz = match ? Number(match[1]) : NaN;
       if (isFinite(hz) && Math.floor(hz) === hz && hz >= 1 && hz <= 768000) return hz;
+      // With picture, the timebase is the frame rate and the sound's own rate is
+      // in the Audio Info column ("44100 Hz - 16-bit - Stereo", live 26.5.2).
+      var info = /Column\\.Intrinsic\\.AudioInfo[^>]*>\\s*([0-9]+)\\s*Hz\\b/i.exec(xml);
+      var infoHz = info ? Number(info[1]) : NaN;
+      if (isFinite(infoHz) && infoHz >= 8000 && infoHz <= 768000) return infoHz;
     }
   } catch (audioRateError) {}
   return 48000;
@@ -335,6 +340,22 @@ function __itemMarksForRestore(item, mediaType) {
   return { inTicks: String(left.ticks), outTicks: String(right.ticks), inSeconds: (left.ticks + left.frameTicks / 4) / TICKS_PER_SECOND, outSeconds: (right.ticks + right.frameTicks / 4) / TICKS_PER_SECOND };
 }
 
+// A sequence used as a clip has no readable footage frame rate; its marks follow
+// its own timebase. Null for anything that is not a sequence.
+function __sequenceItemFrameTicks(item) {
+  try {
+    if (typeof item.isSequence !== "function" || !item.isSequence()) return null;
+    for (var i = 0; i < app.project.sequences.numSequences; i++) {
+      var candidate = app.project.sequences[i];
+      if (candidate.projectItem && String(candidate.projectItem.nodeId) === String(item.nodeId)) {
+        var ticks = Number(candidate.timebase);
+        return isFinite(ticks) && ticks > 0 ? ticks : null;
+      }
+    }
+  } catch (sequenceRateError) {}
+  return null;
+}
+
 // Place exactly [inTicks, outTicks) of a project item on ONE track at
 // startTicks without rippling. Track.overwriteClip places the item's In/Out
 // range, so set those marks first and restore the item's own marks afterwards.
@@ -347,6 +368,8 @@ function __itemMarksForRestore(item, mediaType) {
 // smaller than one frame at 23.976–60 and still larger than float ulp.
 function __mediaGridTicks(item, mediaType) {
   if (mediaType !== 2) {
+    var nestedFrame = __sequenceItemFrameTicks(item);
+    if (nestedFrame !== null) return nestedFrame;
     try {
       var fps = parseFloat(item.getFootageInterpretation().frameRate);
       if (fps >= 1 && fps <= 240) return TICKS_PER_SECOND / fps;
@@ -373,9 +396,12 @@ function __markMediaTypeForItem(item, mediaType) {
 
 // Video frame ticks of a project item for a caller's requested mark, or 0 when
 // the item has no usable frame rate. Audio items and sequences report a
-// meaningless rate (2.75e-8 on 26.5.2), so only 1-240 fps counts.
+// meaningless rate (2.75e-8 on 26.5.2), so only 1-240 fps counts; a sequence
+// uses its own timebase.
 function __requestedMarkFrameTicks(item, mediaType) {
   if (mediaType === 2) return 0;
+  var nestedFrame = __sequenceItemFrameTicks(item);
+  if (nestedFrame !== null) return nestedFrame;
   try {
     var fps = parseFloat(item.getFootageInterpretation().frameRate);
     if (fps >= 1 && fps <= 240) return TICKS_PER_SECOND / fps;
@@ -483,16 +509,43 @@ function __setItemMarks(item, wantIn, wantOut, mediaType, tolerance) {
 // helpers must do the same or a soft subclip shrinks after replace/unnest.
 function __restoreItemMarks(item, original, mediaType, tolerance) {
   var tol = tolerance > __TICK_MATCH_TOL ? tolerance : __TICK_MATCH_TOL;
+  var backIn = __storableMark(item, original.inTicks, original.inSeconds, mediaType);
+  var backOut = __storableMark(item, original.outTicks, original.outSeconds, mediaType);
   var currentOut = parseFloat(item.getOutPoint(mediaType).ticks);
   if (parseFloat(original.inTicks) >= currentOut) {
-    item.setOutPoint(original.outSeconds, mediaType);
-    item.setInPoint(original.inSeconds, mediaType);
+    item.setOutPoint(backOut.seconds, mediaType);
+    item.setInPoint(backIn.seconds, mediaType);
   } else {
-    item.setInPoint(original.inSeconds, mediaType);
-    item.setOutPoint(original.outSeconds, mediaType);
+    item.setInPoint(backIn.seconds, mediaType);
+    item.setOutPoint(backOut.seconds, mediaType);
   }
-  return Math.abs(parseFloat(item.getInPoint(mediaType).ticks) - Number(original.inTicks)) <= tol &&
-    Math.abs(parseFloat(item.getOutPoint(mediaType).ticks) - Number(original.outTicks)) <= tol;
+  return __isMarkBack(item.getInPoint(mediaType).ticks, original.inTicks, backIn.ticks, tol) &&
+    __isMarkBack(item.getOutPoint(mediaType).ticks, original.outTicks, backOut.ticks, tol);
+}
+
+// Back means the original value itself or the nearest one Premiere can store.
+function __isMarkBack(readTicks, originalTicks, storedTicks, tol) {
+  return Math.abs(Number(readTicks) - Number(originalTicks)) <= tol || Math.abs(Number(readTicks) - storedTicks) <= tol;
+}
+
+// What Premiere can store for a mark it reported itself. An item that was never
+// marked reports the end of its picture as the sound's Out, and on 29.97 and
+// 59.94 media that end mostly falls between two samples. A written mark is
+// floored to a whole sample, so that first Out cannot be written back exactly
+// (live 26.5.2: 1151550.4 samples came back as 1151550, and the next placement
+// of the whole clip lost its last frame of sound). Use the next sample. A mark
+// already on a sample must still come back exactly.
+function __storableMark(item, ticks, seconds, mediaType) {
+  var wanted = Number(ticks);
+  if (mediaType === 2) {
+    var sampleTicks = TICKS_PER_SECOND / __itemAudioSampleRate(item);
+    var samples = wanted / sampleTicks;
+    if (isFinite(samples) && Math.abs(samples - Math.round(samples)) >= 0.001) {
+      var stored = Math.round(__sampleAtOrAfterTicks(wanted, sampleTicks));
+      return { ticks: stored, seconds: (stored + sampleTicks / 4) / TICKS_PER_SECOND };
+    }
+  }
+  return { ticks: wanted, seconds: seconds };
 }
 
 // Live 26.5.2: a project item's video marks are floored to the media's own
@@ -564,6 +617,62 @@ function __sourceRangeCanRestore(seq,item,videoIndex,audioIndex){
  try{if(typeof item.setInPoint!=="function"||typeof item.setOutPoint!=="function")return false;for(var type=1;type<=2;type++){var span=Number(item.getOutPoint(type).ticks)-Number(item.getInPoint(type).ticks);if(span===0)continue;if(!isFinite(span)||span<0||!__itemMarksForRestore(item,type))return false;var tracks=type===1?seq.videoTracks:seq.audioTracks,index=type===1?videoIndex:audioIndex;if(!tracks||!tracks[index]||typeof tracks[index].isLocked!=="function"||tracks[index].isLocked()!==false)return false;present=true;}return present;}catch(e){return false;}
 }
 
+// Premiere floors a source mark to the media's own frame (or sound sample), and
+// floors that again to a sequence frame when it places the clip (live 26.5.2).
+// A time between sequence frames, which is every whole second at 23.976, 29.97
+// and 59.94 fps, or a clip with another frame rate therefore put picture and
+// sound one frame apart. Find the sequence frames nearest the requested range
+// that every stream can start and end on, and the mark each stream needs.
+// Keeping the requested length comes before the exact start, which moves by at
+// most about one media frame. Slow media in a fast sequence (29.97 in 59.94)
+// cannot end on every frame, so there the length can change by a frame or two.
+function __sharedSourceFrames(item, streams, frame, wantIn, wantOut) {
+  var grids = [], lastFrame = null, reach = 1, s;
+  for (s = 0; s < streams.length; s++) {
+    var grid = __tickNumber(__mediaGridTicks(item, streams[s].type));
+    if (!isFinite(grid) || !(grid > 0)) grid = frame;
+    grids.push(grid);
+    reach = Math.max(reach, Math.ceil(grid / frame) + 1);
+    var mediaEnd = __itemMediaEndTicks(item, streams[s].type);
+    if (mediaEnd !== null) {
+      var fits = Math.floor((mediaEnd + __TICK_MATCH_TOL) / frame);
+      if (lastFrame === null || fits < lastFrame) lastFrame = fits;
+    }
+  }
+  reach = Math.min(reach, 60);
+  // First media frame or sample at or after a sequence frame.
+  function markFor(grid, sequenceFrame) {
+    var steps = sequenceFrame * frame / grid, nearest = Math.round(steps);
+    return (Math.abs(steps - nearest) < 0.0001 ? nearest : Math.ceil(steps)) * grid;
+  }
+  function reachable(sequenceFrame) {
+    for (var g = 0; g < grids.length; g++) {
+      if (markFor(grids[g], sequenceFrame) >= (sequenceFrame + 1) * frame - __TICK_MATCH_TOL) return false;
+    }
+    return true;
+  }
+  var first = Math.round(wantIn / frame);
+  var length = Math.max(1, Math.round((wantOut - wantIn) / frame));
+  if (lastFrame !== null && first + length > lastFrame && lastFrame > first) length = lastFrame - first;
+  var best = null;
+  for (var shift = -reach; shift <= reach; shift++) {
+    var start = first + shift;
+    if (start < 0 || !reachable(start)) continue;
+    for (var extra = -reach; extra <= reach; extra++) {
+      var end = start + length + extra;
+      if (end <= start || (lastFrame !== null && end > lastFrame) || !reachable(end)) continue;
+      var cost = Math.abs(extra) * 1000 + Math.abs(start - wantIn / frame);
+      if (best === null || cost < best.cost) best = { cost: cost, start: start, end: end };
+    }
+  }
+  if (best === null) best = { start: first, end: first + length };
+  var marks = [];
+  for (s = 0; s < grids.length; s++) {
+    marks.push({ inTicks: Math.round(markFor(grids[s], best.start)), outTicks: Math.round(markFor(grids[s], best.end)) });
+  }
+  return { inTicks: Math.round(best.start * frame), outTicks: Math.round(best.end * frame), marks: marks };
+}
+
 // Optional source ranges are scoped to one placement and restored before its receipt.
 function __placeWithSourceRange(seq,item,at,videoIndex,audioIndex,wantIn,wantOut,perform) {
  var frame=Number(seq.timebase),half=frame/2,saved=[],types=[],result=null,attempted=false,changedMarks=false,projectId=app.project.documentID,sequenceId=seq.sequenceID;
@@ -579,8 +688,15 @@ function __placeWithSourceRange(seq,item,at,videoIndex,audioIndex,wantIn,wantOut
  }
  if(!saved.length)return {ok:false,attempted:false,refusedBeforeChange:true,error:"No readable source media streams"};
  __sourceRangeReceipt={requested:{inTicks:String(wantIn),outTicks:String(wantOut)},sourceMarksAttempted:false,marksRestored:false,placedSourceVerified:false,restoredMarks:[],placed:[]};
+ var frames=__sharedSourceFrames(item,saved,frame,wantIn,wantOut);
+ wantIn=frames.inTicks;wantOut=frames.outTicks;__sourceRangeReceipt.applied={inTicks:String(wantIn),outTicks:String(wantOut)};
+ // Setting picture and sound marks one by one on a sequence item makes Premiere
+ // place it later by its source In (live 26.5.2: asked for 2 s, landed at 5 s).
+ // Writing both together (media type 4) as set_item_in_out does avoids that.
+ var together=saved.length===2&&__sequenceItemFrameTicks(item)!==null?__itemMarksForRestore(item,4):null;
  try{
-  for(var i=0;i<saved.length;i++){changedMarks=true;__sourceRangeReceipt.sourceMarksAttempted=true;if(!__setItemMarks(item,wantIn,wantOut,saved[i].type,half))throw new Error("Premiere did not accept the temporary source range");}
+  for(var i=0;i<saved.length;i++){changedMarks=true;__sourceRangeReceipt.sourceMarksAttempted=true;if(!__setItemMarks(item,frames.marks[i].inTicks,frames.marks[i].outTicks,saved[i].type,half))throw new Error("Premiere did not accept the temporary source range");}
+  if(together&&!__setItemMarks(item,frames.marks[0].inTicks,frames.marks[0].outTicks,4,half))throw new Error("Premiere did not accept the temporary source range");
   attempted=true;result=perform();
   if(result&&result.ok){
    if(app.project.documentID!==projectId||!app.project.activeSequence||app.project.activeSequence.sequenceID!==sequenceId)throw new Error("Placement target changed");
@@ -597,7 +713,8 @@ function __placeWithSourceRange(seq,item,at,videoIndex,audioIndex,wantIn,wantOut
  }catch(rangeError){result={ok:false,attempted:attempted,changed:attempted,error:String(rangeError)};}
  finally{
   var restored=true;
-  for(var r=saved.length-1;r>=0;r--){var entry=saved[r],ok=false,read=null;try{ok=__restoreItemMarks(item,entry.marks,entry.type);read=__itemMarksForRestore(item,entry.type);ok=ok&&!!read&&read.inTicks===entry.marks.inTicks&&read.outTicks===entry.marks.outTicks;}catch(restoreError){}if(!ok)restored=false;__sourceRangeReceipt.restoredMarks.push({mediaType:entry.type,verified:ok,inTicks:read?read.inTicks:null,outTicks:read?read.outTicks:null});}
+  if(together){try{__restoreItemMarks(item,together,4);}catch(togetherError){}}
+  for(var r=saved.length-1;r>=0;r--){var entry=saved[r],ok=false,read=null;try{ok=__restoreItemMarks(item,entry.marks,entry.type);read=__itemMarksForRestore(item,entry.type);ok=ok&&!!read&&__isMarkBack(read.inTicks,entry.marks.inTicks,__storableMark(item,entry.marks.inTicks,0,entry.type).ticks,0)&&__isMarkBack(read.outTicks,entry.marks.outTicks,__storableMark(item,entry.marks.outTicks,0,entry.type).ticks,0);}catch(restoreError){}if(!ok)restored=false;__sourceRangeReceipt.restoredMarks.push({mediaType:entry.type,verified:ok,inTicks:read?read.inTicks:null,outTicks:read?read.outTicks:null});}
   __sourceRangeReceipt.marksRestored=restored;
  }
  if(!result)result={ok:false,attempted:attempted,error:"Placement returned no readable result"};

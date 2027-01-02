@@ -1239,7 +1239,17 @@ export function getAdvancedTools(
             audioTrackIndex = audioTrackChosen;
           }
 
-          function __placedClipOn(track, offsetTicks) {
+          // Another part of the same item can already start here, for example when
+          // a take is swapped for a later one. Premiere gives every placed clip a
+          // new node ID, so a clip that was on the track before is not the result.
+          function __clipIdsOn(track) {
+            var ids = {};
+            for (var idIndex = 0; idIndex < track.clips.numItems; idIndex++) {
+              try { if (track.clips[idIndex].nodeId) ids["id:" + String(track.clips[idIndex].nodeId)] = true; } catch (clipIdError) {}
+            }
+            return ids;
+          }
+          function __placedClipOn(track, offsetTicks, idsBefore) {
             for (var clipIndex = 0; clipIndex < track.clips.numItems; clipIndex++) {
               var clip = track.clips[clipIndex];
               var sourceId = "";
@@ -1247,14 +1257,14 @@ export function getAdvancedTools(
               if (sourceId !== wantedItemId) continue;
               var actualStartTicks = NaN;
               try { actualStartTicks = parseFloat(clip.start.ticks); } catch (startError) {}
-              if (!isNaN(actualStartTicks) && Math.abs(actualStartTicks - (wantedStartTicks + offsetTicks)) <= frameTicks) return clip;
+              if (isNaN(actualStartTicks) || Math.abs(actualStartTicks - (wantedStartTicks + offsetTicks)) > frameTicks) continue;
+              if (idsBefore["id:" + String(clip.nodeId)] !== true) return clip;
             }
             return null;
           }
-          function __isPlacedOn(track, offsetTicks) { return __placedClipOn(track, offsetTicks) !== null; }
 
-          var videoWasPlaced = __isPlacedOn(seq.videoTracks[${trackIndex}], videoOffset);
-          var audioWasPlaced = __isPlacedOn(seq.audioTracks[audioTrackIndex], audioOffset);
+          var videoIdsBefore = __clipIdsOn(seq.videoTracks[${trackIndex}]);
+          var audioIdsBefore = __clipIdsOn(seq.audioTracks[audioTrackIndex]);
           var placed = ${withSourceRangeCall(`__overwriteItemOnRequestedTracks(seq, item, startTicks, ${trackIndex}, audioTrackIndex, videoReceives, audioReceives)`, args, "startTicks", `${trackIndex}`, "audioTrackIndex")};
           if (!placed.ok) {
             if (placed.attempted) return __error(placed.error + " Inspect the timeline before retrying.", { outcome: "committed_unverified", verified: false, timelineChanged: null });
@@ -1264,9 +1274,12 @@ export function getAdvancedTools(
           // The call can return without adding anything on Premiere 26.x. Read
           // the target tracks back by source node ID and frame-snapped position
           // instead of trusting the method's return value or a clip-count delta.
-          var videoPlaced = __isPlacedOn(seq.videoTracks[${trackIndex}], videoOffset);
-          var audioPlaced = __isPlacedOn(seq.audioTracks[audioTrackIndex], audioOffset);
+          var videoPlaced = __placedClipOn(seq.videoTracks[${trackIndex}], videoOffset, videoIdsBefore) !== null;
+          var audioPlaced = __placedClipOn(seq.audioTracks[audioTrackIndex], audioOffset, audioIdsBefore) !== null;
           if (!videoPlaced && !audioPlaced) {
+            if (__placedClipOn(seq.videoTracks[${trackIndex}], videoOffset, {}) || __placedClipOn(seq.audioTracks[audioTrackIndex], audioOffset, {})) {
+              return __error("overwrite_clip produced no verifiable new placement: project item " + item.name + " was already present at ${startSeconds}s on the requested track(s).");
+            }
             return __error("overwrite_clip did not place project item " + item.name + " on either requested track at ${startSeconds}s. Premiere reported no verifiable timeline change.");
           }
           var missingVideo = videoReceives && !videoPlaced;
@@ -1278,10 +1291,6 @@ export function getAdvancedTools(
             if (missingAudio) missingStreams.push("audio");
             return __error("overwrite_clip did not place the clip's " + missing + " on the requested video track " + ${trackIndex} + " / audio track " + audioTrackIndex + " at ${startSeconds}s. Inspect the timeline before retrying.", { outcome: "committed_unverified", verified: false, timelineChanged: true, placedOnVideoTrack: videoPlaced, placedOnAudioTrack: audioPlaced, missingStreams: missingStreams });
           }
-          if ((videoPlaced && videoWasPlaced) && (audioPlaced && audioWasPlaced)) {
-            return __error("overwrite_clip produced no verifiable new placement: project item " + item.name + " was already present at ${startSeconds}s on the requested track(s).");
-          }
-
           var receipt = {
             overwritten: true,
             verified: true,
@@ -1301,10 +1310,10 @@ export function getAdvancedTools(
           var storedRange = null;
           try { if (${args.source_in_seconds === undefined ? "true" : "false"}) storedRange = item.getProjectMetadata ? __subclipStoredRange(String(item.getProjectMetadata())) : null; } catch (storedRangeError) {}
           if (storedRange) {
-            var shiftChecks = [[audioPlaced, seq.audioTracks[audioTrackIndex], "audio", audioOffset], [videoPlaced, seq.videoTracks[${trackIndex}], "video", videoOffset]];
+            var shiftChecks = [[audioPlaced, seq.audioTracks[audioTrackIndex], "audio", audioOffset, audioIdsBefore], [videoPlaced, seq.videoTracks[${trackIndex}], "video", videoOffset, videoIdsBefore]];
             for (var sc = 0; sc < shiftChecks.length; sc++) {
               if (!shiftChecks[sc][0]) continue;
-              var placedClip = __placedClipOn(shiftChecks[sc][1], shiftChecks[sc][3]);
+              var placedClip = __placedClipOn(shiftChecks[sc][1], shiftChecks[sc][3], shiftChecks[sc][4]);
               var placedInTicks = NaN;
               try { placedInTicks = placedClip ? parseFloat(placedClip.inPoint.ticks) : NaN; } catch (placedInError) {}
               if (isNaN(placedInTicks)) continue;
