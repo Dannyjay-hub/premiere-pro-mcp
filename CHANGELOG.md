@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `add_title` can set the font, size, colour and alignment of titles built on Premiere's own templates, such as Basic Title and the lower thirds. Before, it refused these, so a title in a brand font needed an image made elsewhere. The style covers the whole of every line given and is written into the same template copy as the text, then read back from it. A template that stores a style in an unknown form is refused before anything changes in Premiere. Checked live on 26.5.2, including save and reopen. Premiere shows a substitute for a font it cannot find, so the result asks for a look at `export_frame` when a font is set.
+
 ### Fixed
 
 - Failed HEVC (H.265) exports explain the reason. Adobe does not support HEVC export through scripting, but Premiere 26.5.2 only returned `Error: -1` and Adobe Media Encoder `Preset unsupported`, also with Adobe's HEVC codec installed. `export_sequence`, `export_and_verify` and `get_export_job_status` now say so and name what works: an H.264 or ProRes preset, or a manual export from Premiere's Export window. The Media Encoder tools, `validate_export_preset` and `get_encoder_presets` warn about HEVC presets. The presets are still sent, so a Premiere version that supports them is not blocked.
